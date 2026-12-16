@@ -51,7 +51,7 @@ This provider was created by [Develeap](https://develeap.com) as [`develeap/terr
 - `hyperping_integration` - One integration of any type, Slack and other dashboard-connected ones included
 - `hyperping_team_members` - Project members and their UUIDs (MCP)
 
-The [upgrade guide](docs/guides/project-management-upgrade.md) covers the changes to manual outages and credential handling in version 3.0.
+Upgrading from 2.x? Read the [3.0 upgrade guide](docs/guides/project-management-upgrade.md) before applying. Check manual outages, sensitive outputs, and healthcheck `for_each` keys. Changing an existing key can cause Terraform to destroy and recreate an instance.
 
 ## Quick Start
 

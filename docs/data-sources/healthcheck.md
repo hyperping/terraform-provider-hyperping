@@ -13,14 +13,20 @@ Use this data source to retrieve information about a specific Hyperping healthch
 ## Example Usage
 
 ```terraform
-# Look up a specific healthcheck by ID
+# Supply the token through a protected TF_VAR_healthcheck_token variable.
+variable "healthcheck_token" {
+  type      = string
+  sensitive = true
+}
+
 data "hyperping_healthcheck" "backup_job" {
-  id = "tok_abc123def456"
+  id = var.healthcheck_token
 }
 
 # Use the data to configure alerts
 output "backup_status" {
   value = {
+    public_id = data.hyperping_healthcheck.backup_job.public_id
     name      = data.hyperping_healthcheck.backup_job.name
     is_down   = data.hyperping_healthcheck.backup_job.is_down
     is_paused = data.hyperping_healthcheck.backup_job.is_paused
@@ -34,7 +40,7 @@ output "backup_status" {
 
 ### Required
 
-- `id` (String, Sensitive) The unique identifier (UUID) of the healthcheck to look up.
+- `id` (String, Sensitive) Secret ping token (`tok_…`) for the healthcheck lookup. Supply it through a sensitive variable.
 
 ### Read-Only
 
@@ -51,6 +57,6 @@ output "backup_status" {
 - `period` (Number) Calculated period in minutes.
 - `period_type` (String) Unit for period_value (seconds, minutes, hours, days).
 - `period_value` (Number) Numeric value for the expected interval.
-- `ping_url` (String, Sensitive) The auto-generated ping URL for this healthcheck.
-- `public_id` (String) Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.
+- `ping_url` (String, Sensitive) Ping URL containing the secret token. Set `sensitive = true` on outputs containing this URL.
+- `public_id` (String) Public identifier (`hc_…`) for status pages and `for_each` keys.
 - `timezone` (String) Timezone for the cron expression.

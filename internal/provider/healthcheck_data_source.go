@@ -63,11 +63,11 @@ func (d *HealthcheckDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{Sensitive: true,
-				MarkdownDescription: "The unique identifier (UUID) of the healthcheck to look up.",
+				MarkdownDescription: "Secret ping token (`tok_…`) for the healthcheck lookup. Supply it through a sensitive variable.",
 				Required:            true,
 			},
 			"public_id": schema.StringAttribute{
-				MarkdownDescription: "Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.",
+				MarkdownDescription: "Public identifier (`hc_…`) for status pages and `for_each` keys.",
 				Computed:            true,
 			},
 			"name": schema.StringAttribute{
@@ -75,7 +75,7 @@ func (d *HealthcheckDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				Computed:            true,
 			},
 			"ping_url": schema.StringAttribute{Sensitive: true,
-				MarkdownDescription: "The auto-generated ping URL for this healthcheck.",
+				MarkdownDescription: "Ping URL containing the secret token. Set `sensitive = true` on outputs containing this URL.",
 				Computed:            true,
 			},
 			"cron": schema.StringAttribute{

@@ -93,7 +93,7 @@ func (d *StatusPageSubscribersDataSource) Schema(ctx context.Context, req dataso
 							Computed:            true,
 						},
 						"value": schema.StringAttribute{Sensitive: true,
-							MarkdownDescription: "Subscriber value (email address, phone number, etc.)",
+							MarkdownDescription: "Subscriber contact, such as an email address or phone number. Mark root outputs containing this value as sensitive.",
 							Computed:            true,
 						},
 						"email": schema.StringAttribute{

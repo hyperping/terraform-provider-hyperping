@@ -9,7 +9,7 @@ description: |-
 
 The Hyperping provider allows you to manage Hyperping monitors, incidents, and maintenance windows.
 
-Read the [3.0 upgrade guide](guides/project-management-upgrade.md) before applying a configuration from 2.x.
+Before upgrading from 2.x, check manual outages, sensitive outputs, and healthcheck `for_each` keys in the [3.0 upgrade guide](https://registry.terraform.io/providers/hyperping/hyperping/latest/docs/guides/project-management-upgrade).
 
 ## Example Usage
 

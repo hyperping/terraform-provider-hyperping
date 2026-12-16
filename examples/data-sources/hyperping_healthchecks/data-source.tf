@@ -1,11 +1,21 @@
-# List all healthchecks
+# For a new loop, use public IDs that are known and unique at plan time.
+# If you already use ping tokens as keys, migrate the state addresses first.
 data "hyperping_healthchecks" "all" {}
 
-# Filter down healthchecks (currently in failure state)
+# This example records one name per public ID in Terraform state.
+resource "terraform_data" "job" {
+  for_each = {
+    for hc in data.hyperping_healthchecks.all.healthchecks :
+    hc.public_id => hc.name
+  }
+  input = each.value
+}
+
+# Select failing healthchecks
 locals {
   failing_healthchecks = [
     for hc in data.hyperping_healthchecks.all.healthchecks :
-    hc if hc.is_down == true
+    hc if hc.is_down
   ]
 }
 
@@ -18,11 +28,11 @@ output "healthcheck_summary" {
   }
 }
 
-# Create a map of healthcheck IDs to ping URLs
+# Each URL contains a secret token. Protect the state and any saved plans.
 output "healthcheck_ping_urls" {
   value = {
     for hc in data.hyperping_healthchecks.all.healthchecks :
-    hc.name => hc.ping_url
+    hc.public_id => hc.ping_url
   }
   sensitive = true
 }

@@ -13,14 +13,24 @@ Fetches the list of all Hyperping healthchecks.
 ## Example Usage
 
 ```terraform
-# List all healthchecks
+# For a new loop, use public IDs that are known and unique at plan time.
+# If you already use ping tokens as keys, migrate the state addresses first.
 data "hyperping_healthchecks" "all" {}
 
-# Filter down healthchecks (currently in failure state)
+# This example records one name per public ID in Terraform state.
+resource "terraform_data" "job" {
+  for_each = {
+    for hc in data.hyperping_healthchecks.all.healthchecks :
+    hc.public_id => hc.name
+  }
+  input = each.value
+}
+
+# Select failing healthchecks
 locals {
   failing_healthchecks = [
     for hc in data.hyperping_healthchecks.all.healthchecks :
-    hc if hc.is_down == true
+    hc if hc.is_down
   ]
 }
 
@@ -33,11 +43,11 @@ output "healthcheck_summary" {
   }
 }
 
-# Create a map of healthcheck IDs to ping URLs
+# Each URL contains a secret token. Protect the state and any saved plans.
 output "healthcheck_ping_urls" {
   value = {
     for hc in data.hyperping_healthchecks.all.healthchecks :
-    hc.name => hc.ping_url
+    hc.public_id => hc.ping_url
   }
   sensitive = true
 }
@@ -53,7 +63,7 @@ output "healthcheck_ping_urls" {
 ### Read-Only
 
 - `healthchecks` (Attributes List) List of healthchecks. (see [below for nested schema](#nestedatt--healthchecks))
-- `ids` (List of String, Sensitive) List of healthcheck UUIDs. Convenient for `for_each` patterns.
+- `ids` (List of String, Sensitive) Secret ping tokens. Terraform rejects sensitive `for_each` keys. Use `public_id` from each healthcheck as the key. If a loop already uses tokens, migrate its state addresses before applying.
 - `total` (Number) Total number of healthchecks returned (after filtering).
 
 <a id="nestedatt--filter"></a>
@@ -76,7 +86,7 @@ Read-Only:
 - `grace_period` (Number) Calculated grace period in minutes.
 - `grace_period_type` (String) Unit for grace_period_value.
 - `grace_period_value` (Number) Numeric value for the grace period buffer.
-- `id` (String, Sensitive) The unique identifier (UUID) of the healthcheck.
+- `id` (String, Sensitive) Secret ping token (`tok_…`). Mark any root output containing it as sensitive.
 - `is_down` (Boolean) Whether the healthcheck is currently in a failure state.
 - `is_paused` (Boolean) Whether the healthcheck is paused.
 - `last_ping` (String) Timestamp of the last ping received in ISO 8601 format.
@@ -84,6 +94,6 @@ Read-Only:
 - `period` (Number) Calculated period in minutes.
 - `period_type` (String) Unit for period_value.
 - `period_value` (Number) Numeric value for the expected interval.
-- `ping_url` (String, Sensitive) The auto-generated ping URL.
-- `public_id` (String) Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.
+- `ping_url` (String, Sensitive) Ping URL containing the secret token. Set `sensitive = true` on outputs containing this URL.
+- `public_id` (String) Public identifier (`hc_…`) for status pages and `for_each` keys. Each key must be present, unique, and known at plan time.
 - `timezone` (String) Timezone for the cron expression.

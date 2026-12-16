@@ -16,98 +16,42 @@ This data source supports pagination and filtering by subscriber type.
 ## Example Usage
 
 ```terraform
-# List all subscribers for a status page
-data "hyperping_statuspage_subscribers" "all" {
-  statuspage_uuid = hyperping_statuspage.production.id
+# Read an existing status page. Set TF_VAR_statuspage_uuid to its UUID.
+variable "statuspage_uuid" {
+  type = string
 }
 
-# Output subscriber count
+data "hyperping_statuspage_subscribers" "all" {
+  statuspage_uuid = var.statuspage_uuid
+  page            = 0
+}
+
 output "total_subscribers" {
   value = data.hyperping_statuspage_subscribers.all.total
 }
 
-# Output all subscriber emails
+output "has_more_subscribers" {
+  value = data.hyperping_statuspage_subscribers.all.has_next_page
+}
+
+# Query the first page of email subscribers separately.
+data "hyperping_statuspage_subscribers" "email_only" {
+  statuspage_uuid = var.statuspage_uuid
+  type            = "email"
+  page            = 0
+}
+
+output "email_subscriber_count" {
+  value = data.hyperping_statuspage_subscribers.email_only.total
+}
+
+# Only export contacts when needed. Terraform stores these values in state.
 output "subscriber_emails" {
   value = [
-    for sub in data.hyperping_statuspage_subscribers.all.subscribers :
-    sub.email if sub.type == "email"
+    for sub in data.hyperping_statuspage_subscribers.email_only.subscribers :
+    sub.value
   ]
-}
-
-# Filter subscribers by type
-data "hyperping_statuspage_subscribers" "email_only" {
-  statuspage_uuid = hyperping_statuspage.production.id
-  type            = "email"
-}
-
-data "hyperping_statuspage_subscribers" "sms_only" {
-  statuspage_uuid = hyperping_statuspage.production.id
-  type            = "sms"
-}
-
-data "hyperping_statuspage_subscribers" "teams_only" {
-  statuspage_uuid = hyperping_statuspage.production.id
-  type            = "teams"
-}
-
-# Count subscribers by type
-output "subscriber_breakdown" {
-  value = {
-    email = length(data.hyperping_statuspage_subscribers.email_only.subscribers)
-    sms   = length(data.hyperping_statuspage_subscribers.sms_only.subscribers)
-    teams = length(data.hyperping_statuspage_subscribers.teams_only.subscribers)
-  }
-}
-
-# Reference existing status page
-resource "hyperping_statuspage" "production" {
-  name             = "Production Status"
-  hosted_subdomain = "prod-status"
-  settings         = { name = "Production Status", languages = ["en"] }
-}
-
-# Find specific subscriber by value
-locals {
-  team_subscriber = [
-    for sub in data.hyperping_statuspage_subscribers.all.subscribers :
-    sub if sub.email == "team@example.com"
-  ]
-}
-
-output "team_subscriber_exists" {
-  value = length(local.team_subscriber) > 0
-}
-
-# Use subscriber data for conditional logic
-output "should_add_subscriber" {
-  value       = length(data.hyperping_statuspage_subscribers.email_only.subscribers) == 0
-  description = "True if no email subscribers exist"
-}
-
-# Group subscribers by language
-locals {
-  subscribers_by_language = {
-    for sub in data.hyperping_statuspage_subscribers.all.subscribers :
-    sub.language => sub...
-  }
-}
-
-output "english_subscriber_count" {
-  value = length(lookup(local.subscribers_by_language, "en", []))
-}
-
-# Export all subscriber details
-output "all_subscribers" {
-  value = [
-    for sub in data.hyperping_statuspage_subscribers.all.subscribers : {
-      id         = sub.id
-      type       = sub.type
-      value      = sub.value
-      language   = sub.language
-      created_at = sub.created_at
-    }
-  ]
-  description = "Detailed information about all subscribers"
+  sensitive = true
 }
 ```
 
@@ -141,4 +85,4 @@ Read-Only:
 - `phone` (String) Phone number (for SMS subscribers)
 - `slack_channel` (String) Slack channel (for Slack subscribers)
 - `type` (String) Subscriber type (email, sms, slack, teams)
-- `value` (String, Sensitive) Subscriber value (email address, phone number, etc.)
+- `value` (String, Sensitive) Subscriber contact, such as an email address or phone number. Mark root outputs containing this value as sensitive.

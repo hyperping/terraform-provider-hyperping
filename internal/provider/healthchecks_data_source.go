@@ -77,7 +77,7 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				Computed:            true,
 			},
 			"ids": schema.ListAttribute{Sensitive: true,
-				MarkdownDescription: "List of healthcheck UUIDs. Convenient for `for_each` patterns.",
+				MarkdownDescription: "Secret ping tokens. Terraform rejects sensitive `for_each` keys. Use `public_id` from each healthcheck as the key. If a loop already uses tokens, migrate its state addresses before applying.",
 				Computed:            true,
 				ElementType:         types.StringType,
 			},
@@ -87,11 +87,11 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"id": schema.StringAttribute{Sensitive: true,
-							MarkdownDescription: "The unique identifier (UUID) of the healthcheck.",
+							MarkdownDescription: "Secret ping token (`tok_…`). Mark any root output containing it as sensitive.",
 							Computed:            true,
 						},
 						"public_id": schema.StringAttribute{
-							MarkdownDescription: "Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.",
+							MarkdownDescription: "Public identifier (`hc_…`) for status pages and `for_each` keys. Each key must be present, unique, and known at plan time.",
 							Computed:            true,
 						},
 						"name": schema.StringAttribute{
@@ -99,7 +99,7 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 							Computed:            true,
 						},
 						"ping_url": schema.StringAttribute{Sensitive: true,
-							MarkdownDescription: "The auto-generated ping URL.",
+							MarkdownDescription: "Ping URL containing the secret token. Set `sensitive = true` on outputs containing this URL.",
 							Computed:            true,
 						},
 						"cron": schema.StringAttribute{

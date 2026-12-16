@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **Note:** Versions 1.0.1 and 1.0.2 exist as git tags but were never published to Terraform Registry.
 Published releases start from v1.0.3.
 
+## [3.0.1] - 2026-12-16
+
+### Documentation
+
+- Explain how to migrate healthcheck `for_each` keys from secret ping tokens to public IDs without recreating existing instances.
+- Document the sensitive outputs and read-only outage fields introduced in 3.0.0. Update the healthcheck and subscriber examples to protect contacts and tokens.
+- Resource behavior, field types, and state formats are unchanged from 3.0.0.
+
 ## [3.0.0] - 2026-12-16
 
 ### Breaking changes
@@ -1257,7 +1265,8 @@ This provider is production-ready with comprehensive test coverage (45.8% overal
 - Operations guide for production deployments
 - Troubleshooting guide with common issues and solutions
 
-[Unreleased]: https://github.com/hyperping/terraform-provider-hyperping/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/hyperping/terraform-provider-hyperping/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/hyperping/terraform-provider-hyperping/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/hyperping/terraform-provider-hyperping/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/hyperping/terraform-provider-hyperping/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/hyperping/terraform-provider-hyperping/compare/v2.1.0...v2.1.1
