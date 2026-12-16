@@ -7,12 +7,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -77,46 +75,10 @@ func (r *OutageResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
-			"monitor_uuid": schema.StringAttribute{
-				MarkdownDescription: "The UUID of the monitor this outage is associated with.",
-				Required:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
-				Validators: []validator.String{
-					UUIDFormat(),
-				},
-			},
-			"start_date": schema.StringAttribute{
-				MarkdownDescription: "The start date of the outage in ISO 8601 format.",
-				Required:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
-				Validators: []validator.String{
-					ISO8601(),
-				},
-			},
-			"end_date": schema.StringAttribute{
-				MarkdownDescription: "The end date of the outage in ISO 8601 format. Null if ongoing.",
-				Optional:            true,
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
-				Validators: []validator.String{
-					ISO8601(),
-				},
-			},
-			"status_code": schema.Int64Attribute{
-				MarkdownDescription: "The HTTP status code that caused the outage. Must be a valid HTTP status (100-599).",
-				Required:            true,
-				PlanModifiers: []planmodifier.Int64{
-					int64planmodifier.RequiresReplace(),
-				},
-				Validators: []validator.Int64{
-					int64validator.Between(100, 599),
-				},
-			},
+			"monitor_uuid": schema.StringAttribute{Computed: true, MarkdownDescription: "Monitor UUID for an imported monitor outage. Manual outages are independent."},
+			"start_date":   schema.StringAttribute{Computed: true, MarkdownDescription: "Start time assigned by Hyperping."},
+			"end_date":     schema.StringAttribute{Computed: true, MarkdownDescription: "End time, if resolved."},
+			"status_code":  schema.Int64Attribute{Computed: true, MarkdownDescription: "HTTP status for monitor outages, zero for manual outages."},
 			"description": schema.StringAttribute{
 				MarkdownDescription: "Description of the outage (error message or reason).",
 				Required:            true,
@@ -238,29 +200,21 @@ func (r *OutageResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	createReq := hyperping.CreateOutageRequest{
-		MonitorUUID: plan.MonitorUUID.ValueString(),
-		StartDate:   plan.StartDate.ValueString(),
-		StatusCode:  int(plan.StatusCode.ValueInt64()),
 		Description: plan.Description.ValueString(),
 		OutageType:  OutageTypeManual,
 	}
 
-	if !plan.EndDate.IsNull() {
-		endDate := plan.EndDate.ValueString()
-		createReq.EndDate = &endDate
-	}
-
-	if !plan.EscalationPolicyUUID.IsNull() {
+	if !isNullOrUnknown(plan.EscalationPolicyUUID) {
 		escPolicyUUID := plan.EscalationPolicyUUID.ValueString()
 		createReq.EscalationPolicyUUID = &escPolicyUUID
 	}
 
-	if !plan.Severity.IsNull() {
+	if !isNullOrUnknown(plan.Severity) {
 		severity := plan.Severity.ValueString()
 		createReq.Severity = &severity
 	}
 
-	if !plan.Summary.IsNull() {
+	if !isNullOrUnknown(plan.Summary) {
 		summary := plan.Summary.ValueString()
 		createReq.Summary = &summary
 	}
@@ -389,6 +343,9 @@ func (r *OutageResource) mapOutageToModel(outage *hyperping.Outage, model *Outag
 	// If the API returns empty string (shouldn't happen), map it truthfully to maintain
 	// consistency with data sources.
 	model.OutageType = types.StringValue(outage.OutageType)
+	if outage.OutageType == "" && outage.Monitor.Protocol == "manual" {
+		model.OutageType = types.StringValue(OutageTypeManual)
+	}
 
 	if outage.Severity != "" {
 		model.Severity = types.StringValue(outage.Severity)

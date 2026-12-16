@@ -25,9 +25,10 @@ Fetches the list of all Hyperping integrations via MCP.
 
 Read-Only:
 
-- `created_at` (String) The time the integration was created.
-- `enabled` (Boolean) Whether the integration is enabled.
+- `created_at` (String) When the integration was created (ISO 8601).
+- `disconnected_at` (String) When Hyperping lost access to the channel (a removed Slack app, a revoked token), ISO 8601. Null while the integration works.
+- `enabled` (Boolean) Whether the integration can deliver alerts: `false` once Hyperping lost access to the channel (see `disconnected_at`).
 - `id` (String) The unique identifier (UUID) of the integration.
-- `last_test_at` (String) The last time the integration was tested.
+- `last_test_at` (String, Deprecated) Always null: the API does not return when an integration was last tested.
 - `name` (String) The name of the integration.
-- `type` (String) The type of the integration (email, slack, webhook, pagerduty).
+- `type` (String) The channel of the integration: `slack`, `teams`, `discord`, `telegram`, `webhook`, `pagerduty`, `opsgenie`, `googlechat`… On-call schedules are listed too, with type `schedule`.

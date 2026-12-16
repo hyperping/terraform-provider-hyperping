@@ -27,13 +27,14 @@ output "status_page_url" {
 }
 
 output "status_page_theme" {
-  value = data.hyperping_statuspage.existing.theme
+  value = data.hyperping_statuspage.existing.settings.theme
 }
 
 # Read a status page created by another resource
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 data "hyperping_statuspage" "prod" {
@@ -61,7 +62,7 @@ output "first_section_name" {
 
 # Access subscription settings
 output "email_subscriptions_enabled" {
-  value = data.hyperping_statuspage.existing.subscribe.email
+  value = data.hyperping_statuspage.existing.settings.subscribe.email
 }
 ```
 
@@ -96,12 +97,14 @@ Read-Only:
 Read-Only:
 
 - `description` (Map of String) Localized service description
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `id` (String) Service ID
 - `is_group` (Boolean) Service is a group
 - `name` (Map of String) Localized service name
 - `services` (Attributes List) Nested monitor services within this group (see [below for nested schema](#nestedatt--sections--services--services))
 - `show_response_times` (Boolean) Show response times
 - `show_uptime` (Boolean) Show uptime
+- `show_when_all_up` (Boolean) Show the group when every service is healthy.
 - `type` (String) Type of the service, read from the API: `monitor`, `healthcheck`, `server` or `component`. Null for a group header.
 - `uuid` (String) Monitor UUID
 
@@ -111,6 +114,7 @@ Read-Only:
 Read-Only:
 
 - `description` (Map of String) Localized service description
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `id` (String) Service ID (computed)
 - `is_group` (Boolean) Service is a group
 - `name` (Map of String) Localized service name
@@ -131,6 +135,7 @@ Read-Only:
 - `authentication` (Attributes) Access control settings (see [below for nested schema](#nestedatt--settings--authentication))
 - `auto_refresh` (Boolean) Auto-refresh enabled
 - `banner_header` (Boolean) Banner header shown
+- `calendar` (Boolean) Show the incident calendar.
 - `default_language` (String) Default language code
 - `description` (String) Status page description (extracted from the API's localized map).
 - `favicon` (String) Favicon URL
@@ -141,6 +146,7 @@ Read-Only:
 - `languages` (List of String) Supported language codes
 - `logo` (String) Logo URL
 - `logo_height` (String) Logo height
+- `mcp_enabled` (Boolean) Enable Live MCP for this page.
 - `name` (String) Internal settings name
 - `subscribe` (Attributes) Subscription settings (see [below for nested schema](#nestedatt--settings--subscribe))
 - `theme` (String) Color theme
@@ -165,6 +171,8 @@ Read-Only:
 
 - `email` (Boolean) Email subscriptions allowed
 - `enabled` (Boolean) Subscriptions enabled
+- `rss` (Boolean) Allow RSS subscriptions.
 - `slack` (Boolean) Slack subscriptions allowed
 - `sms` (Boolean) SMS subscriptions allowed
 - `teams` (Boolean) Teams subscriptions allowed
+- `webhook` (Boolean) Allow webhook subscriptions.

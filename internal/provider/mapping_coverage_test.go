@@ -958,12 +958,14 @@ func TestMapTFListToRequestHeaders_PopulatedList(t *testing.T) {
 	var diags diag.Diagnostics
 
 	h1, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("Accept"),
-		"value": types.StringValue("text/html"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("Accept"),
+		"value":  types.StringValue("text/html"),
 	})
 	h2, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("Cache-Control"),
-		"value": types.StringValue("no-cache"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("Cache-Control"),
+		"value":  types.StringValue("no-cache"),
 	})
 
 	list, _ := types.ListValue(
@@ -990,12 +992,14 @@ func TestMapTFListToRequestHeaders_SkipsNullNameValue(t *testing.T) {
 	var diags diag.Diagnostics
 
 	nullHeader, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringNull(),
-		"value": types.StringNull(),
+		"secret": types.BoolNull(),
+		"name":   types.StringNull(),
+		"value":  types.StringNull(),
 	})
 	validHeader, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("X-Keep"),
-		"value": types.StringValue("yes"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("X-Keep"),
+		"value":  types.StringValue("yes"),
 	})
 
 	list, _ := types.ListValue(
@@ -1020,8 +1024,9 @@ func TestMapTFListToRequestHeaders_SkipsNullNameOnly(t *testing.T) {
 
 	// If name is null but value is not, the pair is still skipped
 	header, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringNull(),
-		"value": types.StringValue("orphan-value"),
+		"secret": types.BoolNull(),
+		"name":   types.StringNull(),
+		"value":  types.StringValue("orphan-value"),
 	})
 
 	list, _ := types.ListValue(

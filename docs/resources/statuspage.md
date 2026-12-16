@@ -266,9 +266,13 @@ output "status_page_id" {
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `hosted_subdomain` (String) Hyperping-hosted subdomain (e.g., 'status' for status.hyperping.app). Optional when a custom `hostname` is set.
 - `hostname` (String) Custom domain for the status page (optional). If not provided, uses hosted subdomain.
 - `password` (String, Sensitive) Password for password-protected status pages. Set this along with `settings.authentication.password_protection = true` to require visitors to enter a password.
+- `password_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only alternative to password. Set password_wo_version to rotate the secret. Requires Terraform 1.11 or later.
+- `password_wo_version` (Number) Increment to send the write-only value again.
 - `sections` (Attributes List) Status page sections containing monitors/services (see [below for nested schema](#nestedatt--sections))
 
 ### Read-Only
@@ -290,7 +294,8 @@ Optional:
 - `authentication` (Attributes) Access control settings (see [below for nested schema](#nestedatt--settings--authentication))
 - `auto_refresh` (Boolean) Enable auto-refresh of status page
 - `banner_header` (Boolean) Show banner header
-- `default_language` (String) Default language code
+- `calendar` (Boolean) Show the incident calendar.
+- `default_language` (String) Defaults to the first element of languages. If specified it must equal that element.
 - `description` (String) Status page description. The API accepts a plain string on write; the read response wraps it in a localized map, from which the 'en' value (or default language) is used.
 - `favicon` (String) Favicon URL
 - `font` (String) Font family (default: Inter)
@@ -299,6 +304,7 @@ Optional:
 - `hide_powered_by` (Boolean) Hide 'Powered by Hyperping' footer
 - `logo` (String) Logo URL
 - `logo_height` (String) Logo height (CSS value)
+- `mcp_enabled` (Boolean) Enable Live MCP for this page.
 - `subscribe` (Attributes) Subscription settings (see [below for nested schema](#nestedatt--settings--subscribe))
 - `theme` (String) Color theme: light, dark, or system (default: system)
 - `website` (String) Link to your main website
@@ -322,9 +328,11 @@ Optional:
 
 - `email` (Boolean) Allow email subscriptions
 - `enabled` (Boolean) Enable subscriptions
+- `rss` (Boolean) Allow RSS subscriptions.
 - `slack` (Boolean) Allow Slack subscriptions
 - `sms` (Boolean) Allow SMS subscriptions
 - `teams` (Boolean) Allow Microsoft Teams subscriptions
+- `webhook` (Boolean) Allow webhook subscriptions.
 
 
 
@@ -346,6 +354,7 @@ Optional:
 Optional:
 
 - `description` (Map of String) Localized service description (language code -> text). Every language is sent and stored.
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `is_group` (Boolean) Whether this service is a group containing nested services
 - `name` (Map of String) Localized service name (language code -> text), shown as the row label on the page. Set it on every service: the page does not fall back to the monitor or healthcheck name.
 - `services` (Attributes List) Nested monitor services within this group. Required when is_group=true; must contain at least one entry. Ignored when is_group=false. (see [below for nested schema](#nestedatt--sections--services--services))
@@ -356,6 +365,7 @@ Optional:
 Read-Only:
 
 - `id` (String) Service ID (computed)
+- `show_when_all_up` (Boolean) Show the group when every service is healthy.
 - `type` (String) Type of the service, read from the API: `monitor`, `healthcheck`, `server` or `component`. Null for a group header.
 
 <a id="nestedatt--sections--services--services"></a>
@@ -364,6 +374,7 @@ Read-Only:
 Optional:
 
 - `description` (Map of String) Localized service description (language code -> text). **Note:** The Hyperping API does not currently persist descriptions on nested services inside groups. The value is accepted by Terraform but will not appear on the rendered status page. Use descriptions on top-level (non-group) services instead.
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `is_group` (Boolean) Whether this nested service is a group
 - `name` (Map of String) Localized service name (language code -> text), shown as the row label on the page. Set it on every service: the page does not fall back to the monitor or healthcheck name.
 - `show_response_times` (Boolean) Show response times. Not available for a healthcheck: leave unset or set to `false`.

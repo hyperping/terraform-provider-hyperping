@@ -25,10 +25,11 @@ func NewMonitoringLocationsDataSource() datasource.DataSource {
 
 // MonitoringLocationsDataSource returns available monitoring regions.
 // This is a static data source that does not make API calls.
-type MonitoringLocationsDataSource struct{}
+type MonitoringLocationsDataSource struct{ client *hyperping.Client }
 
 // MonitoringLocationsDataSourceModel describes the data source data model.
 type MonitoringLocationsDataSourceModel struct {
+	Live      types.Bool                `tfsdk:"live"`
 	Locations []MonitoringLocationModel `tfsdk:"locations"`
 	IDs       types.List                `tfsdk:"ids"`
 }
@@ -48,8 +49,7 @@ type monitoringLocationMetadata struct {
 	CloudRegion string
 }
 
-// monitoringLocations maps region codes from hyperping.AllowedRegions to metadata.
-// monitoringLocations maps region codes from hyperping.AllowedRegions to metadata.
+// monitoringLocations provides optional metadata for known region codes.
 // Hyperping uses DigitalOcean infrastructure. CloudRegion values are approximate
 // DigitalOcean datacenter identifiers where available.
 var monitoringLocations = map[string]monitoringLocationMetadata{
@@ -88,10 +88,10 @@ func (d *MonitoringLocationsDataSource) Metadata(_ context.Context, req datasour
 func (d *MonitoringLocationsDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Returns available monitoring locations (regions) for Hyperping monitors. " +
-			"This data source is static and does not require an API call. " +
-			"The region list reflects the current provider version.",
+			"Set live = true to load active codes from the API, including newly deployed regions.",
 
 		Attributes: map[string]schema.Attribute{
+			"live": schema.BoolAttribute{Optional: true, Description: "Query active codes from the API. Defaults to the built-in catalog for offline use."},
 			"locations": schema.ListNestedAttribute{
 				MarkdownDescription: "List of available monitoring locations with metadata.",
 				Computed:            true,
@@ -125,20 +125,43 @@ func (d *MonitoringLocationsDataSource) Schema(_ context.Context, _ datasource.S
 	}
 }
 
-// Read populates the data source model with static location data.
-func (d *MonitoringLocationsDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
+func (d *MonitoringLocationsDataSource) Configure(_ context.Context, req datasource.ConfigureRequest, resp *datasource.ConfigureResponse) {
+	if req.ProviderData == nil {
+		return
+	}
+	clients, ok := req.ProviderData.(*hyperpingClients)
+	if !ok {
+		resp.Diagnostics.Append(newUnexpectedConfigTypeError("*hyperpingClients", req.ProviderData))
+		return
+	}
+	d.client = clients.REST
+}
+
+func (d *MonitoringLocationsDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var model MonitoringLocationsDataSourceModel
-
-	// Build locations list in a deterministic order from hyperping.AllowedRegions
-	model.Locations = make([]MonitoringLocationModel, len(hyperping.AllowedRegions))
-	ids := make([]string, len(hyperping.AllowedRegions))
-
-	for i, regionID := range hyperping.AllowedRegions {
+	codes := hyperping.AllowedRegions
+	if d.client != nil {
+		resp.Diagnostics.Append(req.Config.Get(ctx, &model)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if model.Live.ValueBool() {
+			var err error
+			codes, err = d.client.ListMonitoringLocations(ctx)
+			if err != nil {
+				resp.Diagnostics.Append(NewReadErrorWithContext("Monitoring locations", "", err))
+				return
+			}
+		}
+	}
+	model.Locations = make([]MonitoringLocationModel, len(codes))
+	ids := make([]string, len(codes))
+	for i, regionID := range codes {
 		meta, ok := monitoringLocations[regionID]
 		if !ok {
 			resp.Diagnostics.Append(diag.NewWarningDiagnostic(
 				"Missing Region Metadata",
-				fmt.Sprintf("Region %q from hyperping.AllowedRegions has no metadata entry. "+
+				fmt.Sprintf("Region %q has no metadata entry in the local catalog. "+
 					"It will appear with empty name, continent, and cloud_region.", regionID),
 			))
 		}

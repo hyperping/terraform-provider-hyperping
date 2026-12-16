@@ -29,10 +29,10 @@ func TestAccMonitorResource_portProtocol(t *testing.T) {
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "url", "https://db.example.com"),
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "protocol", "port"),
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "port", "5432"),
-					// Verify HTTP fields have default values (not null) - provider sets defaults
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "http_method", "GET"),
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "expected_status_code", "2xx"),
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "follow_redirects", "true"),
+					// HTTP-only fields are not set for a port monitor (#16)
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "http_method"),
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "expected_status_code"),
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "follow_redirects"),
 					tfresource.TestCheckResourceAttrSet("hyperping_monitor.test", "id"),
 				),
 			},
@@ -41,6 +41,9 @@ func TestAccMonitorResource_portProtocol(t *testing.T) {
 				ResourceName:      "hyperping_monitor.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Hyperping stores the hostname: an import reads it without the
+				// configured https:// spelling.
+				ImportStateVerifyIgnore: []string{"url"},
 			},
 			// Update port number
 			{
@@ -69,10 +72,10 @@ func TestAccMonitorResource_icmpProtocol(t *testing.T) {
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "name", "icmp-monitor"),
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "url", "https://ping.example.com"),
 					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "protocol", "icmp"),
-					// HTTP fields should have default values
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "http_method", "GET"),
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "expected_status_code", "2xx"),
-					tfresource.TestCheckResourceAttr("hyperping_monitor.test", "follow_redirects", "true"),
+					// HTTP-only fields are not set for an ICMP monitor (#16)
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "http_method"),
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "expected_status_code"),
+					tfresource.TestCheckNoResourceAttr("hyperping_monitor.test", "follow_redirects"),
 				),
 			},
 			// ImportState testing - verify persistence
@@ -80,6 +83,9 @@ func TestAccMonitorResource_icmpProtocol(t *testing.T) {
 				ResourceName:      "hyperping_monitor.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// Hyperping stores the hostname: an import reads it without the
+				// configured https:// spelling.
+				ImportStateVerifyIgnore: []string{"url"},
 			},
 		},
 	})
@@ -136,6 +142,9 @@ func TestAccMonitorResource_protocolSwitch(t *testing.T) {
 				ResourceName:      "hyperping_monitor.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// After a switch from http, state keeps the HTTP-only values the
+				// http monitor had (no diff), an import reads them as unset (#16).
+				ImportStateVerifyIgnore: []string{"http_method", "expected_status_code", "follow_redirects", "url"},
 			},
 			// Switch back to HTTP - verify HTTP fields work again
 			{

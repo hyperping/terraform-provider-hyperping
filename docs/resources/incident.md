@@ -15,10 +15,12 @@ Manages a Hyperping incident for status page updates.
 ```terraform
 # Basic incident
 resource "hyperping_incident" "example" {
-  title        = "API Performance Degradation"
-  text         = "We are investigating reports of slow API response times."
-  type         = "incident"
-  status_pages = [hyperping_status_page.main.id]
+  title              = "API Performance Degradation"
+  text               = "We are investigating reports of slow API response times."
+  title_translations = { fr = "Ralentissement de l’API" }
+  text_translations  = { fr = "Nous examinons les temps de réponse de l’API." }
+  type               = "incident"
+  status_pages       = ["sp_example"]
 }
 
 # Full incident with all options
@@ -26,14 +28,14 @@ resource "hyperping_incident" "outage" {
   title               = "Database Connectivity Issues"
   text                = "Our database cluster is experiencing connectivity problems. We are working to restore service."
   type                = "outage"
-  status_pages        = [hyperping_status_page.main.id]
-  affected_components = [hyperping_component.database.id, hyperping_component.api.id]
+  status_pages        = ["sp_example"]
+  affected_components = ["comp_database", "comp_api"]
 }
 
 # Output incident details
 output "incident_id" {
   description = "The ID of the created incident"
-  value       = hyperping_incident.example.id
+  value       = "inci_example"
 }
 
 output "incident_date" {
@@ -48,18 +50,22 @@ output "incident_date" {
 ### Required
 
 - `status_pages` (List of String) List of status page UUIDs to display this incident on. Required.
-- `text` (String) The description text of the incident (English).
 - `title` (String) The title of the incident (English).
 
 ### Optional
 
 - `affected_components` (List of String) List of monitor UUIDs representing components affected by this incident. Displayed on the associated status pages.
+- `date` (String) The start of the incident in ISO 8601 format.
+- `notify_subscribers` (Boolean) Notify subscribers when publishing the initial message. Defaults to false.
+- `text` (String) Initial incident message (English). Omit to manage the timeline separately.
+- `text_translations` (Map of String) Translations of text by two-letter language code. Keep English in text. Omit to preserve existing translations, or set {} to remove them.
+- `title_translations` (Map of String) Translations of title by two-letter language code. Keep English in title. Omit to preserve existing translations, or set {} to remove them.
 - `type` (String) The type of incident. Valid values: `outage`, `incident`. Defaults to `incident`.
 
 ### Read-Only
 
-- `date` (String) The date of the incident in ISO 8601 format (read-only).
 - `id` (String) The unique identifier (UUID) of the incident.
+- `text_update_uuid` (String) UUID of the initial message managed by text.
 
 ## Import
 

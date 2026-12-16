@@ -78,14 +78,15 @@ type SubscriberCommonFields struct {
 // StatusPageSettingsAttrTypes returns the attribute types for settings nested object.
 func StatusPageSettingsAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"name":                     types.StringType,
-		"website":                  types.StringType,
-		"description":              types.StringType,
-		"languages":                types.ListType{ElemType: types.StringType},
-		"default_language":         types.StringType,
-		"theme":                    types.StringType,
-		"font":                     types.StringType,
-		"accent_color":             types.StringType,
+		"name":             types.StringType,
+		"website":          types.StringType,
+		"description":      types.StringType,
+		"languages":        types.ListType{ElemType: types.StringType},
+		"default_language": types.StringType,
+		"theme":            types.StringType,
+		"font":             types.StringType,
+		"accent_color":     types.StringType,
+		"calendar":         types.BoolType, "mcp_enabled": types.BoolType,
 		"auto_refresh":             types.BoolType,
 		"banner_header":            types.BoolType,
 		"logo":                     types.StringType,
@@ -106,7 +107,8 @@ func SubscribeSettingsAttrTypes() map[string]attr.Type {
 		"email":   types.BoolType,
 		"slack":   types.BoolType,
 		"teams":   types.BoolType,
-		"sms":     types.BoolType,
+		"rss":     types.BoolType, "webhook": types.BoolType,
+		"sms": types.BoolType,
 	}
 }
 
@@ -134,11 +136,13 @@ func SectionAttrTypes() map[string]attr.Type {
 // This is one level deep -- nested services are not groups themselves.
 func NestedServiceAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"id":                  types.StringType,
-		"uuid":                types.StringType,
-		"name":                types.MapType{ElemType: types.StringType},
-		"is_group":            types.BoolType,
-		"type":                types.StringType,
+		"id":           types.StringType,
+		"uuid":         types.StringType,
+		"name":         types.MapType{ElemType: types.StringType},
+		"is_group":     types.BoolType,
+		"type":         types.StringType,
+		"hide_when_up": types.BoolType,
+
 		"show_uptime":         types.BoolType,
 		"show_response_times": types.BoolType,
 		"description":         types.MapType{ElemType: types.StringType},
@@ -154,6 +158,8 @@ func ServiceAttrTypes() map[string]attr.Type {
 		"name":                types.MapType{ElemType: types.StringType},
 		"is_group":            types.BoolType,
 		"type":                types.StringType,
+		"hide_when_up":        types.BoolType,
+		"show_when_all_up":    types.BoolType,
 		"show_uptime":         types.BoolType,
 		"show_response_times": types.BoolType,
 		"description":         types.MapType{ElemType: types.StringType},

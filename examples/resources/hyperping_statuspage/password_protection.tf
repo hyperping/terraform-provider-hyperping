@@ -8,11 +8,11 @@ resource "hyperping_statuspage" "password_protected" {
   password = "SecurePassword123!"
 
   settings = {
-    name              = "Private Status Settings"
-    languages         = ["en"]
-    default_language  = "en"
-    theme             = "dark"
-    accent_color      = "#ff6b6b"
+    name             = "Private Status Settings"
+    languages        = ["en"]
+    default_language = "en"
+    theme            = "dark"
+    accent_color     = "#ff6b6b"
 
     # Enable password protection
     authentication = {

@@ -132,6 +132,21 @@ func (g *Generator) fetchMonitors(ctx context.Context, data *ResourceData, progr
 	if g.filterConfig != nil {
 		monitors = g.filterConfig.FilterMonitors(monitors)
 	}
+	// List endpoints intentionally omit Playwright source.
+	if reader, ok := g.client.(interface {
+		GetMonitor(context.Context, string) (*hyperping.Monitor, error)
+	}); ok {
+		for i, m := range monitors {
+			if m.Protocol != "browser" || m.Script != nil {
+				continue
+			}
+			detail, err := reader.GetMonitor(ctx, m.UUID)
+			if err != nil {
+				return fmt.Errorf("fetching browser script %s: %w", m.UUID, err)
+			}
+			monitors[i].Script = detail.Script
+		}
+	}
 	data.Monitors = monitors
 	progress.Report(len(monitors), "monitor(s)")
 	return nil
@@ -164,6 +179,16 @@ func (g *Generator) fetchStatusPages(ctx context.Context, data *ResourceData, pr
 		return fmt.Errorf("fetching status pages: %w", err)
 	}
 	pages := resp.StatusPages
+	for page := 1; resp.HasNextPage; page++ {
+		if len(resp.StatusPages) == 0 {
+			return fmt.Errorf("empty status page batch with hasNextPage set")
+		}
+		resp, err = g.client.ListStatusPages(ctx, &page, nil)
+		if err != nil {
+			return fmt.Errorf("fetching status pages batch %d: %w", page, err)
+		}
+		pages = append(pages, resp.StatusPages...)
+	}
 	if g.filterConfig != nil {
 		pages = g.filterConfig.FilterStatusPages(pages)
 	}
@@ -258,7 +283,7 @@ func (g *Generator) generateImports(sb *strings.Builder, data *ResourceData) {
 	}
 
 	for _, o := range data.Outages {
-		name := g.terraformName(o.Monitor.Name)
+		name := g.terraformName(outageName(o))
 		fmt.Fprintf(sb, "terraform import hyperping_outage.%s %s\n", name, migrate.QuoteShellUUID(o.UUID))
 	}
 }
@@ -349,4 +374,13 @@ func formatStringList(items []string) string {
 		quoted[i] = migrate.QuoteHCL(item)
 	}
 	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+// Manual outages have no attached monitor. Use the UUID to keep their
+// import address stable even if several outages share a description.
+func outageName(o hyperping.Outage) string {
+	if o.Monitor.Name == "" {
+		return o.UUID
+	}
+	return o.Monitor.Name
 }

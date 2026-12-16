@@ -267,6 +267,8 @@ func buildFullServiceObj() types.Object {
 		"name": types.MapValueMust(types.StringType, map[string]attr.Value{
 			"en": types.StringValue("API Service"),
 		}),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(true),
 		"show_response_times": types.BoolValue(true),
 		"is_group":            types.BoolValue(false),
@@ -281,6 +283,8 @@ func buildMinimalServiceObj() types.Object {
 		"id":                  types.StringNull(),
 		"uuid":                types.StringValue("mon_minimal"),
 		"name":                types.MapNull(types.StringType),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolNull(),
 		"show_response_times": types.BoolNull(),
 		"is_group":            types.BoolNull(),

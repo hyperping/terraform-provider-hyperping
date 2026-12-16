@@ -27,7 +27,7 @@ func NewEscalationPoliciesDataSource() datasource.DataSource {
 
 // EscalationPoliciesDataSource defines the data source implementation.
 type EscalationPoliciesDataSource struct {
-	client *hyperping.MCPClient
+	client hyperping.MCPTransport
 }
 
 // EscalationPoliciesDataSourceModel describes the data source data model.
@@ -47,15 +47,6 @@ type EscalationPolicyDataModel struct {
 // Metadata returns the data source type name.
 func (d *EscalationPoliciesDataSource) Metadata(_ context.Context, req datasource.MetadataRequest, resp *datasource.MetadataResponse) {
 	resp.TypeName = req.ProviderTypeName + "_escalation_policies"
-}
-
-// EscalationStepAttrTypes returns the attribute types for escalation steps.
-func EscalationStepAttrTypes() map[string]attr.Type {
-	return map[string]attr.Type{
-		"delay":       types.Int64Type,
-		"target_type": types.StringType,
-		"target_id":   types.StringType,
-	}
 }
 
 // Schema defines the schema for the data source.
@@ -83,29 +74,11 @@ func (d *EscalationPoliciesDataSource) Schema(_ context.Context, _ datasource.Sc
 							Computed:            true,
 						},
 						"team": schema.StringAttribute{
-							MarkdownDescription: "The team name this policy belongs to.",
+							MarkdownDescription: "Always empty: escalation policies do not belong to a team.",
+							DeprecationMessage:  escalationTeamDeprecation,
 							Computed:            true,
 						},
-						"steps": schema.ListNestedAttribute{
-							MarkdownDescription: "The escalation steps.",
-							Computed:            true,
-							NestedObject: schema.NestedAttributeObject{
-								Attributes: map[string]schema.Attribute{
-									"delay": schema.Int64Attribute{
-										MarkdownDescription: "Delay in minutes before the step is triggered.",
-										Computed:            true,
-									},
-									"target_type": schema.StringAttribute{
-										MarkdownDescription: "The type of the escalation target (user, schedule, integration).",
-										Computed:            true,
-									},
-									"target_id": schema.StringAttribute{
-										MarkdownDescription: "The ID of the escalation target.",
-										Computed:            true,
-									},
-								},
-							},
-						},
+						"steps": escalationStepsSchema(),
 					},
 				},
 			},
@@ -125,7 +98,7 @@ func (d *EscalationPoliciesDataSource) Configure(_ context.Context, req datasour
 		return
 	}
 
-	d.client = clients.MCP
+	d.client = clients.MCPTools
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -138,7 +111,7 @@ func (d *EscalationPoliciesDataSource) Read(ctx context.Context, _ datasource.Re
 		return
 	}
 
-	policies, err := d.client.ListEscalationPolicies(ctx)
+	policies, err := listEscalationPolicies(ctx, d.client)
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("Escalation Policies", "", err))
 		return
@@ -148,25 +121,11 @@ func (d *EscalationPoliciesDataSource) Read(ctx context.Context, _ datasource.Re
 	ids := make([]attr.Value, 0, len(policies))
 
 	for _, p := range policies {
-		steps := make([]attr.Value, 0, len(p.Steps))
-		for _, s := range p.Steps {
-			stepObj, diag := types.ObjectValue(EscalationStepAttrTypes(), map[string]attr.Value{
-				"delay":       types.Int64Value(int64(s.Delay)),
-				"target_type": types.StringValue(s.TargetType),
-				"target_id":   types.StringValue(s.TargetID),
-			})
-			resp.Diagnostics.Append(diag...)
-			steps = append(steps, stepObj)
-		}
-
-		stepList, diag := types.ListValue(types.ObjectType{AttrTypes: EscalationStepAttrTypes()}, steps)
-		resp.Diagnostics.Append(diag...)
-
 		state.Policies = append(state.Policies, EscalationPolicyDataModel{
 			ID:    types.StringValue(p.UUID),
 			Name:  types.StringValue(p.Name),
-			Team:  types.StringValue(p.Team),
-			Steps: stepList,
+			Team:  types.StringValue(""),
+			Steps: escalationStepsValue(p.Steps, &resp.Diagnostics),
 		})
 		ids = append(ids, types.StringValue(p.UUID))
 	}

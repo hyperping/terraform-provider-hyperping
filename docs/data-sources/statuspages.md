@@ -143,12 +143,14 @@ Read-Only:
 Read-Only:
 
 - `description` (Map of String) Localized service description
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `id` (String) Service ID
 - `is_group` (Boolean) Whether this is a group
 - `name` (Map of String) Localized service name
 - `services` (Attributes List) Nested services within group (see [below for nested schema](#nestedatt--statuspages--sections--services--services))
 - `show_response_times` (Boolean) Show response times
 - `show_uptime` (Boolean) Show uptime percentage
+- `show_when_all_up` (Boolean) Show the group when every service is healthy.
 - `type` (String)
 - `uuid` (String) Monitor UUID
 
@@ -158,6 +160,7 @@ Read-Only:
 Read-Only:
 
 - `description` (Map of String) Localized service description
+- `hide_when_up` (Boolean) Hide this service while it is healthy.
 - `id` (String) Service ID
 - `is_group` (Boolean) Whether this is a group
 - `name` (Map of String) Localized service name
@@ -178,6 +181,7 @@ Read-Only:
 - `authentication` (Attributes) Access control settings (see [below for nested schema](#nestedatt--statuspages--settings--authentication))
 - `auto_refresh` (Boolean) Auto-refresh enabled
 - `banner_header` (Boolean) Banner header shown
+- `calendar` (Boolean) Show the incident calendar.
 - `default_language` (String) Default language code
 - `description` (String) Status page description
 - `favicon` (String) Favicon URL
@@ -188,6 +192,7 @@ Read-Only:
 - `languages` (List of String) Supported language codes
 - `logo` (String) Logo URL
 - `logo_height` (String) Logo height
+- `mcp_enabled` (Boolean) Enable Live MCP for this page.
 - `name` (String) Internal settings name
 - `subscribe` (Attributes) Subscription settings (see [below for nested schema](#nestedatt--statuspages--settings--subscribe))
 - `theme` (String) Color theme
@@ -212,6 +217,8 @@ Read-Only:
 
 - `email` (Boolean) Email subscriptions allowed
 - `enabled` (Boolean) Subscriptions enabled
+- `rss` (Boolean) Allow RSS subscriptions.
 - `slack` (Boolean) Slack subscriptions allowed
 - `sms` (Boolean) SMS subscriptions allowed
 - `teams` (Boolean) Teams subscriptions allowed
+- `webhook` (Boolean) Allow webhook subscriptions.

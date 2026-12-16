@@ -68,7 +68,7 @@ output "backup_public_id" {
 ### Optional
 
 - `cron` (String) Cron expression defining the schedule (e.g., `0 0 * * *`). Mutually exclusive with `period_value`/`period_type`.
-- `escalation_policy` (String) UUID of the escalation policy to link to this healthcheck.
+- `escalation_policy` (String) UUID of the escalation policy to link to this healthcheck. Removing it unlinks the policy.
 - `is_paused` (Boolean) Whether the healthcheck is paused. Defaults to `false`.
 - `period_type` (String) Unit for `period_value`. Valid values: `seconds`, `minutes`, `hours`, `days`.
 - `period_value` (Number) Numeric value for the expected interval. Mutually exclusive with `cron`/`tz`.
@@ -77,10 +77,10 @@ output "backup_public_id" {
 ### Read-Only
 
 - `created_at` (String) Creation timestamp in ISO 8601 format (read-only).
-- `grace_period` (Number) Calculated grace period in seconds (read-only).
-- `id` (String) The unique identifier of the healthcheck (`tok_…`). It is also the secret token of the ping URL: to show the healthcheck on a status page, use `public_id`.
+- `grace_period` (Number) Calculated grace period in minutes (read-only).
+- `id` (String, Sensitive) The unique identifier of the healthcheck (`tok_…`). It is also the secret token of the ping URL: to show the healthcheck on a status page, use `public_id`.
 - `is_down` (Boolean) Whether the healthcheck is currently in a failure state (read-only).
 - `last_ping` (String) Timestamp of the last ping received in ISO 8601 format (read-only).
-- `period` (Number) Calculated period in seconds (read-only).
+- `period` (Number) Calculated period in minutes (read-only).
 - `ping_url` (String, Sensitive) The auto-generated ping URL. Your cron job pings this URL to prove it ran.
 - `public_id` (String) Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.

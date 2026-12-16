@@ -41,6 +41,8 @@ type StatusPageResourceModel struct {
 	HostedSubdomain types.String `tfsdk:"hosted_subdomain"`
 	URL             types.String `tfsdk:"url"`
 	Password        types.String `tfsdk:"password"`
+	PasswordWO      types.String `tfsdk:"password_wo"`
+	PasswordVersion types.Int64  `tfsdk:"password_wo_version"`
 	Settings        types.Object `tfsdk:"settings"`
 	Sections        types.List   `tfsdk:"sections"`
 }
@@ -54,6 +56,20 @@ func (r *StatusPageResource) ModifyPlan(ctx context.Context, req resource.Modify
 
 	var plan StatusPageResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if !resp.Diagnostics.HasError() && !isNullOrUnknown(plan.Settings) {
+		langs, languagesOK := plan.Settings.Attributes()["languages"].(types.List)
+		def, defaultOK := plan.Settings.Attributes()["default_language"].(types.String)
+		if languagesOK && defaultOK && len(langs.Elements()) > 0 {
+			first, firstOK := langs.Elements()[0].(types.String)
+			if firstOK && !isNullOrUnknown(first) {
+				if isNullOrUnknown(def) {
+					resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("settings").AtName("default_language"), first)...)
+				} else if !first.Equal(def) {
+					resp.Diagnostics.AddError("Inconsistent default language", "Put the default language first in settings.languages.")
+				}
+			}
+		}
+	}
 	if resp.Diagnostics.HasError() || plan.Sections.IsNull() || plan.Sections.IsUnknown() {
 		return
 	}
@@ -137,6 +153,14 @@ func (r *StatusPageResource) Create(ctx context.Context, req resource.CreateRequ
 
 	// Build create request from plan
 	createReq := r.buildCreateRequest(ctx, &plan, &resp.Diagnostics)
+	var supplied types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("password_wo"), &supplied)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !isNullOrUnknown(supplied) {
+		createReq.Password = tfStringToPtr(supplied)
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -244,13 +268,43 @@ func (r *StatusPageResource) Update(ctx context.Context, req resource.UpdateRequ
 
 	// Build update request from plan
 	updateReq := r.buildUpdateRequest(ctx, &plan, &resp.Diagnostics)
+	// Computed nested fields may be unknown on an unrelated edit. Only
+	// replace a collection when the configuration differs from the refresh.
+	if !changedKnownValues(plan.Sections, state.Sections) {
+		updateReq.Sections = nil
+	}
+	if plan.Password.Equal(state.Password) {
+		updateReq.Password = nil
+	}
+	for _, setting := range []struct {
+		name  string
+		field **bool
+	}{{"mcp_enabled", &updateReq.MCPEnabled}, {"calendar", &updateReq.Calendar}} {
+		if !changedKnownValues(plan.Settings.Attributes()[setting.name], state.Settings.Attributes()[setting.name]) {
+			*setting.field = nil
+		}
+	}
+	if !changedKnownValues(plan.Settings.Attributes()["subscribe"], state.Settings.Attributes()["subscribe"]) {
+		updateReq.Subscribe = nil
+	}
+	if !changedKnownValues(plan.Settings.Attributes()["authentication"], state.Settings.Attributes()["authentication"]) {
+		updateReq.Authentication = nil
+	}
+
 	if resp.Diagnostics.HasError() {
 		return
 	}
 
 	// If the user removed the password from config (plan is null) but state had
 	// one, explicitly send an empty string to clear it on the API side.
-	if plan.Password.IsNull() && !state.Password.IsNull() {
+	if !plan.PasswordVersion.Equal(state.PasswordVersion) && !plan.PasswordVersion.IsNull() {
+		var supplied types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("password_wo"), &supplied)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		updateReq.Password = tfStringToPtr(supplied)
+	} else if plan.Password.IsNull() && plan.PasswordVersion.IsNull() && (!state.Password.IsNull() || !state.PasswordVersion.IsNull()) {
 		empty := ""
 		updateReq.Password = &empty
 	}
@@ -594,14 +648,15 @@ func (r *StatusPageResource) buildCreateRequest(ctx context.Context, plan *Statu
 	req.Password = tfStringToPtr(plan.Password)
 
 	populateSettingsFields(ctx, plan.Settings, &statusPageSettingsTarget{
-		Website:               &req.Website,
-		Theme:                 &req.Theme,
-		Font:                  &req.Font,
-		AccentColor:           &req.AccentColor,
-		Logo:                  &req.Logo,
-		LogoHeight:            &req.LogoHeight,
-		Favicon:               &req.Favicon,
-		GoogleAnalytics:       &req.GoogleAnalytics,
+		Website:         &req.Website,
+		Theme:           &req.Theme,
+		Font:            &req.Font,
+		AccentColor:     &req.AccentColor,
+		Logo:            &req.Logo,
+		LogoHeight:      &req.LogoHeight,
+		Favicon:         &req.Favicon,
+		GoogleAnalytics: &req.GoogleAnalytics,
+		Calendar:        &req.Calendar, MCPEnabled: &req.MCPEnabled,
 		AutoRefresh:           &req.AutoRefresh,
 		BannerHeader:          &req.BannerHeader,
 		HidePoweredBy:         &req.HidePoweredBy,
@@ -630,14 +685,15 @@ func (r *StatusPageResource) buildUpdateRequest(ctx context.Context, plan *Statu
 	req.Password = tfStringToPtr(plan.Password)
 
 	populateSettingsFields(ctx, plan.Settings, &statusPageSettingsTarget{
-		Website:               &req.Website,
-		Theme:                 &req.Theme,
-		Font:                  &req.Font,
-		AccentColor:           &req.AccentColor,
-		Logo:                  &req.Logo,
-		LogoHeight:            &req.LogoHeight,
-		Favicon:               &req.Favicon,
-		GoogleAnalytics:       &req.GoogleAnalytics,
+		Website:         &req.Website,
+		Theme:           &req.Theme,
+		Font:            &req.Font,
+		AccentColor:     &req.AccentColor,
+		Logo:            &req.Logo,
+		LogoHeight:      &req.LogoHeight,
+		Favicon:         &req.Favicon,
+		GoogleAnalytics: &req.GoogleAnalytics,
+		Calendar:        &req.Calendar, MCPEnabled: &req.MCPEnabled,
 		AutoRefresh:           &req.AutoRefresh,
 		BannerHeader:          &req.BannerHeader,
 		HidePoweredBy:         &req.HidePoweredBy,
@@ -666,6 +722,8 @@ type statusPageSettingsTarget struct {
 	LogoHeight            **string
 	Favicon               **string
 	GoogleAnalytics       **string
+	Calendar              **bool
+	MCPEnabled            **bool
 	AutoRefresh           **bool
 	BannerHeader          **bool
 	HidePoweredBy         **bool
@@ -725,6 +783,7 @@ func populateBoolSettings(attrs map[string]attr.Value, target *statusPageSetting
 		key  string
 		dest **bool
 	}{
+		{"calendar", target.Calendar}, {"mcp_enabled", target.MCPEnabled},
 		{"auto_refresh", target.AutoRefresh},
 		{"banner_header", target.BannerHeader},
 		{"hide_powered_by", target.HidePoweredBy},
@@ -753,5 +812,43 @@ func populateCollectionSettings(attrs map[string]attr.Value, target *statusPageS
 		if len(langs) > 0 {
 			*target.Languages = langs
 		}
+	}
+}
+
+// changedKnownValues ignores computed unknowns while comparing a planned nested value.
+func changedKnownValues(plan, state attr.Value) bool {
+	if plan == nil || plan.IsUnknown() {
+		return false
+	}
+	if state == nil || state.IsNull() || plan.IsNull() {
+		return !plan.Equal(state)
+	}
+	switch v := plan.(type) {
+	case types.Object:
+		old, ok := state.(types.Object)
+		if !ok {
+			return true
+		}
+		attrs := old.Attributes()
+		for k, current := range v.Attributes() {
+			if changedKnownValues(current, attrs[k]) {
+				return true
+			}
+		}
+		return false
+	case types.List:
+		old, ok := state.(types.List)
+		if !ok || len(v.Elements()) != len(old.Elements()) {
+			return true
+		}
+		prior := old.Elements()
+		for i, current := range v.Elements() {
+			if changedKnownValues(current, prior[i]) {
+				return true
+			}
+		}
+		return false
+	default:
+		return !plan.Equal(state)
 	}
 }

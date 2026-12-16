@@ -40,6 +40,7 @@ type StatusPageSubscriberResource struct {
 
 // StatusPageSubscriberResourceModel describes the resource data model.
 type StatusPageSubscriberResourceModel struct {
+	ContactVersion  types.Int64  `tfsdk:"contact_wo_version"`
 	ID              types.Int64  `tfsdk:"id"`
 	StatusPageUUID  types.String `tfsdk:"statuspage_uuid"`
 	Type            types.String `tfsdk:"type"`
@@ -129,6 +130,7 @@ func (r *StatusPageSubscriberResource) Schema(ctx context.Context, req resource.
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			"contact_wo_version": schema.Int64Attribute{Optional: true, MarkdownDescription: "Increment when replacing the write-only email, phone or Teams webhook.", PlanModifiers: []planmodifier.Int64{int64planmodifier.RequiresReplace()}},
 			"language": schema.StringAttribute{
 				MarkdownDescription: "Preferred language code (default: en)",
 				Optional:            true,
@@ -436,7 +438,7 @@ func (r *StatusPageSubscriberResource) mapSubscriberToModel(sub *hyperping.Statu
 	// Normalize to "en" (the schema default) to prevent drift.
 	if sub.Language != "" {
 		model.Language = types.StringValue(sub.Language)
-	} else {
+	} else if isNullOrUnknown(model.Language) {
 		model.Language = types.StringValue("en")
 	}
 	model.CreatedAt = types.StringValue(sub.CreatedAt)

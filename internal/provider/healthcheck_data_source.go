@@ -62,7 +62,7 @@ func (d *HealthcheckDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 		MarkdownDescription: "Use this data source to retrieve information about a specific Hyperping healthcheck by its ID.",
 
 		Attributes: map[string]schema.Attribute{
-			"id": schema.StringAttribute{
+			"id": schema.StringAttribute{Sensitive: true,
 				MarkdownDescription: "The unique identifier (UUID) of the healthcheck to look up.",
 				Required:            true,
 			},
@@ -74,7 +74,7 @@ func (d *HealthcheckDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				MarkdownDescription: "The name of the healthcheck.",
 				Computed:            true,
 			},
-			"ping_url": schema.StringAttribute{
+			"ping_url": schema.StringAttribute{Sensitive: true,
 				MarkdownDescription: "The auto-generated ping URL for this healthcheck.",
 				Computed:            true,
 			},
@@ -115,11 +115,11 @@ func (d *HealthcheckDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				Computed:            true,
 			},
 			"period": schema.Int64Attribute{
-				MarkdownDescription: "Calculated period in seconds.",
+				MarkdownDescription: "Calculated period in minutes.",
 				Computed:            true,
 			},
 			"grace_period": schema.Int64Attribute{
-				MarkdownDescription: "Calculated grace period in seconds.",
+				MarkdownDescription: "Calculated grace period in minutes.",
 				Computed:            true,
 			},
 			"last_ping": schema.StringAttribute{
@@ -166,13 +166,14 @@ func (d *HealthcheckDataSource) Read(ctx context.Context, req datasource.ReadReq
 		return
 	}
 
-	healthcheck, err := d.client.GetHealthcheck(ctx, config.ID.ValueString())
+	healthcheck, policy, err := getHealthcheckWithPolicy(ctx, d.client, config.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("Healthcheck", config.ID.ValueString(), err))
 		return
 	}
 
 	mapHealthcheckToDataSourceModel(healthcheck, &config)
+	config.EscalationPolicy = policy
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &config)...)
 }

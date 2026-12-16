@@ -61,8 +61,9 @@ output "subscriber_breakdown" {
 
 # Reference existing status page
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 # Find specific subscriber by value
@@ -140,4 +141,4 @@ Read-Only:
 - `phone` (String) Phone number (for SMS subscribers)
 - `slack_channel` (String) Slack channel (for Slack subscribers)
 - `type` (String) Subscriber type (email, sms, slack, teams)
-- `value` (String) Subscriber value (email address, phone number, etc.)
+- `value` (String, Sensitive) Subscriber value (email address, phone number, etc.)

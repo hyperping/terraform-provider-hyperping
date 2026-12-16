@@ -17,7 +17,7 @@ import (
 func TestRequestHeaderAttrTypes_Coverage(t *testing.T) {
 	attrTypes := RequestHeaderAttrTypes()
 
-	expectedKeys := []string{"name", "value"}
+	expectedKeys := []string{"name", "value", "secret"}
 	if len(attrTypes) != len(expectedKeys) {
 		t.Errorf("expected %d keys, got %d", len(expectedKeys), len(attrTypes))
 	}
@@ -458,8 +458,9 @@ func TestMapTFListToRequestHeaders_EdgeCases(t *testing.T) {
 		var diags diag.Diagnostics
 
 		headerWithNulls, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-			"name":  types.StringNull(),
-			"value": types.StringNull(),
+			"secret": types.BoolNull(),
+			"name":   types.StringNull(),
+			"value":  types.StringNull(),
 		})
 
 		headerList, _ := types.ListValue(types.ObjectType{AttrTypes: RequestHeaderAttrTypes()}, []attr.Value{headerWithNulls})

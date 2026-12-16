@@ -9,13 +9,17 @@ description: |-
 
 The Hyperping provider allows you to manage Hyperping monitors, incidents, and maintenance windows.
 
+Read the [3.0 upgrade guide](guides/project-management-upgrade.md) before applying a configuration from 2.x.
+
 ## Example Usage
 
 ```terraform
 terraform {
+  required_version = ">= 1.11"
   required_providers {
     hyperping = {
-      source = "hyperping/hyperping"
+      source  = "hyperping/hyperping"
+      version = "~> 3.0"
     }
   }
 }
@@ -54,7 +58,7 @@ available on provider schema attributes.
 
 ## Resources
 
-- [hyperping_monitor](resources/monitor.md) - HTTP, TCP, and ICMP uptime monitors
+- [hyperping_monitor](resources/monitor.md) - HTTP, TCP, ICMP and DNS uptime monitors, and Playwright browser checks
 - [hyperping_healthcheck](resources/healthcheck.md) - Cron job monitoring (dead man's switch)
 - [hyperping_incident](resources/incident.md) - Incident management
 - [hyperping_incident_update](resources/incident_update.md) - Incident timeline updates
@@ -62,6 +66,11 @@ available on provider schema attributes.
 - [hyperping_statuspage](resources/statuspage.md) - Public status pages
 - [hyperping_statuspage_subscriber](resources/statuspage_subscriber.md) - Status page subscribers
 - [hyperping_outage](resources/outage.md) - Manual outage tracking
+- [hyperping_escalation_policy](resources/escalation_policy.md) - Escalation policies
+- [hyperping_schedule](resources/schedule.md) - On-call schedules
+- [hyperping_team_member](resources/team_member.md) - Project members (invitation by email, role)
+- [hyperping_integration](resources/integration.md) - Alert integrations
+- [hyperping_project_settings](resources/project_settings.md) - The project's settings
 
 ## Data Sources
 
@@ -81,6 +90,8 @@ available on provider schema attributes.
 - [hyperping_monitor_report](data-sources/monitor_report.md) - Get a monitor report
 - [hyperping_monitor_reports](data-sources/monitor_reports.md) - List monitor reports
 - [hyperping_monitoring_locations](data-sources/monitoring_locations.md) - List monitoring locations
+- [hyperping_team_members](data-sources/team_members.md) - List the project's members
+- [hyperping_integration](data-sources/integration.md) - Get a single integration (Slack included)
 
 ## Getting Started
 

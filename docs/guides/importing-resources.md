@@ -640,53 +640,20 @@ resource "hyperping_maintenance" "monthly" {
 
 ### Importing an Outage
 
-**What it is:** Historical record of monitor downtime periods.
-
-**Find the UUID:**
-- Navigate to monitor's outage history
-- UUID format: `outage_*` (e.g., `outage_down123`)
-
-**Minimal Configuration:**
+Hyperping sets the timestamp, status code and monitor association. Match the description to the existing outage before you apply. A description change creates a new manual outage.
 
 ```hcl
 resource "hyperping_outage" "incident" {
-  monitor_id = hyperping_monitor.api.id
-  start_time = "2026-01-15T10:30:00Z"
+  description = "Service unavailable"
 }
 ```
-
-**Import Command:**
 
 ```bash
 terraform import hyperping_outage.incident outage_down123
+terraform plan
 ```
 
-**Common Configuration Drift Issues:**
-
-⚠️ **Timestamps** - Must be in RFC3339/ISO8601 UTC format:
-
-```hcl
-start_time = "2026-01-15T10:30:00Z"
-end_time   = "2026-01-15T10:45:00Z"  # Optional, if outage ended
-```
-
-⚠️ **Read-only resource** - Outages are typically created automatically by Hyperping when monitors fail. Manual creation is rare.
-
-⚠️ **Duration** - Computed from start and end times (read-only field)
-
-**Full Example After Import:**
-
-```hcl
-resource "hyperping_outage" "jan_incident" {
-  monitor_id = hyperping_monitor.api.id
-  start_time = "2026-01-15T10:30:00Z"
-  end_time   = "2026-01-15T10:45:00Z"
-
-  # Note: These are computed/read-only
-  # duration = "15m0s"
-  # resolved = true
-}
-```
+Removing the resource from Terraform keeps the outage in Hyperping. To look up automatically detected outages, use the `hyperping_outage` data source.
 
 ## Bulk Import with Import-Generator
 

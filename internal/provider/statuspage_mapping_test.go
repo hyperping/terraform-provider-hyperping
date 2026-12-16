@@ -20,6 +20,8 @@ func TestExtractSubscribeSettings(t *testing.T) {
 			"email":   types.BoolValue(true),
 			"slack":   types.BoolValue(false),
 			"teams":   types.BoolValue(true),
+			"rss":     types.BoolNull(),
+			"webhook": types.BoolNull(),
 			"sms":     types.BoolValue(false),
 		})
 		if diags.HasError() {
@@ -72,6 +74,8 @@ func TestExtractSubscribeSettings(t *testing.T) {
 			"email":   types.BoolValue(true),
 			"slack":   types.BoolNull(),
 			"teams":   types.BoolNull(),
+			"rss":     types.BoolNull(),
+			"webhook": types.BoolNull(),
 			"sms":     types.BoolNull(),
 		})
 		if diags.HasError() {

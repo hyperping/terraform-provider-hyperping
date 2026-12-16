@@ -188,7 +188,8 @@ func TestBuildMaintenanceUpdateRequest_noChangesAllNil(t *testing.T) {
 	var diags diag.Diagnostics
 
 	plan := MaintenanceResourceModel{
-		Name:      types.StringValue("name"),
+		Name:              types.StringValue("name"),
+		TitleTranslations: types.MapNull(types.StringType), TextTranslations: types.MapNull(types.StringType),
 		Title:     types.StringNull(),
 		Text:      types.StringNull(),
 		StartDate: types.StringValue("2026-02-01T00:00:00Z"),
@@ -840,8 +841,9 @@ func mapStringSliceToHeaders(headers []hyperping.RequestHeader, diags *diag.Diag
 	headerObjects := make([]attr.Value, len(headers))
 	for i, h := range headers {
 		obj, d := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-			"name":  types.StringValue(h.Name),
-			"value": types.StringValue(h.Value),
+			"secret": types.BoolNull(),
+			"name":   types.StringValue(h.Name),
+			"value":  types.StringValue(h.Value),
 		})
 		diags.Append(d...)
 		headerObjects[i] = obj

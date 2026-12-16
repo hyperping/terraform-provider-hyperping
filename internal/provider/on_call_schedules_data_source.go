@@ -5,6 +5,8 @@ package provider
 
 import (
 	"context"
+	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -28,6 +30,7 @@ func NewOnCallSchedulesDataSource() datasource.DataSource {
 // OnCallSchedulesDataSource defines the data source implementation.
 type OnCallSchedulesDataSource struct {
 	client *hyperping.MCPClient
+	rest   *hyperping.Client
 }
 
 // OnCallSchedulesDataSourceModel describes the data source data model.
@@ -38,13 +41,15 @@ type OnCallSchedulesDataSourceModel struct {
 
 // OnCallScheduleDataModel describes a single on-call schedule.
 type OnCallScheduleDataModel struct {
-	ID            types.String `tfsdk:"id"`
-	Name          types.String `tfsdk:"name"`
-	Team          types.String `tfsdk:"team"`
-	CurrentOnCall types.String `tfsdk:"current_oncall"`
-	NextOnCall    types.String `tfsdk:"next_oncall"`
-	RotationStart types.String `tfsdk:"rotation_start"`
-	RotationEnd   types.String `tfsdk:"rotation_end"`
+	ID            types.String   `tfsdk:"id"`
+	Timezone      types.String   `tfsdk:"timezone"`
+	OnCall        []activeMember `tfsdk:"on_call"`
+	Name          types.String   `tfsdk:"name"`
+	Team          types.String   `tfsdk:"team"`
+	CurrentOnCall types.String   `tfsdk:"current_oncall"`
+	NextOnCall    types.String   `tfsdk:"next_oncall"`
+	RotationStart types.String   `tfsdk:"rotation_start"`
+	RotationEnd   types.String   `tfsdk:"rotation_end"`
 }
 
 // Metadata returns the data source type name.
@@ -55,7 +60,7 @@ func (d *OnCallSchedulesDataSource) Metadata(_ context.Context, req datasource.M
 // Schema defines the schema for the data source.
 func (d *OnCallSchedulesDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		MarkdownDescription: "Fetches the list of all Hyperping on-call schedules via MCP.",
+		MarkdownDescription: "Fetches the list of all Hyperping on-call schedules with configuration from REST and current coverage from MCP.",
 
 		Attributes: map[string]schema.Attribute{
 			"ids": schema.ListAttribute{
@@ -76,24 +81,26 @@ func (d *OnCallSchedulesDataSource) Schema(_ context.Context, _ datasource.Schem
 							MarkdownDescription: "The name of the schedule.",
 							Computed:            true,
 						},
+						"timezone": schema.StringAttribute{Computed: true, Description: "IANA time zone of the schedule."},
+						"on_call":  activeMembersSchema(),
 						"team": schema.StringAttribute{
-							MarkdownDescription: "The team name this schedule belongs to.",
+							MarkdownDescription: "Reserved for compatibility. Null because the API does not return this value.",
 							Computed:            true,
 						},
 						"current_oncall": schema.StringAttribute{
-							MarkdownDescription: "The name of the person currently on-call.",
+							MarkdownDescription: "Comma-separated names of active rotation members. Use on_call for individual entries.",
 							Computed:            true,
 						},
 						"next_oncall": schema.StringAttribute{
-							MarkdownDescription: "The name of the person next on-call.",
+							MarkdownDescription: "Reserved for compatibility. Null because the API does not return this value.",
 							Computed:            true,
 						},
 						"rotation_start": schema.StringAttribute{
-							MarkdownDescription: "Start time of the current rotation.",
+							MarkdownDescription: "Reserved for compatibility. Null because the API does not return this value.",
 							Computed:            true,
 						},
 						"rotation_end": schema.StringAttribute{
-							MarkdownDescription: "End time of the current rotation.",
+							MarkdownDescription: "Reserved for compatibility. Null because the API does not return this value.",
 							Computed:            true,
 						},
 					},
@@ -116,6 +123,7 @@ func (d *OnCallSchedulesDataSource) Configure(_ context.Context, req datasource.
 	}
 
 	d.client = clients.MCP
+	d.rest = clients.REST
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -128,7 +136,7 @@ func (d *OnCallSchedulesDataSource) Read(ctx context.Context, _ datasource.ReadR
 		return
 	}
 
-	schedules, err := d.client.ListOnCallSchedules(ctx)
+	schedules, err := resolveSchedules(ctx, d.rest, d.client)
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("On-Call Schedules", "", err))
 		return
@@ -138,16 +146,8 @@ func (d *OnCallSchedulesDataSource) Read(ctx context.Context, _ datasource.ReadR
 	ids := make([]attr.Value, 0, len(schedules))
 
 	for _, s := range schedules {
-		state.Schedules = append(state.Schedules, OnCallScheduleDataModel{
-			ID:            types.StringValue(s.UUID),
-			Name:          types.StringValue(s.Name),
-			Team:          types.StringValue(s.Team),
-			CurrentOnCall: types.StringValue(s.CurrentOncall),
-			NextOnCall:    types.StringValue(s.NextOncall),
-			RotationStart: types.StringValue(s.RotationStart),
-			RotationEnd:   types.StringValue(s.RotationEnd),
-		})
-		ids = append(ids, types.StringValue(s.UUID))
+		state.Schedules = append(state.Schedules, s)
+		ids = append(ids, s.ID)
 	}
 
 	idList, diag := types.ListValue(types.StringType, ids)
@@ -156,4 +156,58 @@ func (d *OnCallSchedulesDataSource) Read(ctx context.Context, _ datasource.ReadR
 
 	// Set state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+}
+
+type activeMember struct {
+	Name     types.String `tfsdk:"name"`
+	Email    types.String `tfsdk:"email"`
+	Rotation types.String `tfsdk:"rotation"`
+}
+
+func activeMembersSchema() schema.ListNestedAttribute {
+	return schema.ListNestedAttribute{Computed: true, Description: "Everyone currently on call, including simultaneous rotations.", NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+		"name":     schema.StringAttribute{Computed: true},
+		"email":    schema.StringAttribute{Computed: true, Sensitive: true},
+		"rotation": schema.StringAttribute{Computed: true},
+	}}}
+}
+
+// Join by UUID. The REST endpoint supplies configuration and the paging
+// engine resolves coverage, including substitutions and time restrictions.
+func resolveSchedules(ctx context.Context, rest *hyperping.Client, client *hyperping.MCPClient) ([]OnCallScheduleDataModel, error) {
+	if rest == nil {
+		return nil, fmt.Errorf("REST client required for schedule configuration")
+	}
+	configs, err := rest.ListSchedules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]OnCallScheduleDataModel, 0, len(configs))
+	if len(configs) == 0 {
+		return rows, nil
+	}
+	coverage, err := client.GetOnCallNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	active := map[string]hyperping.ActiveSchedule{}
+	for _, s := range coverage {
+		active[s.UUID] = s
+	}
+	for _, cfg := range configs {
+		resolved, ok := active[cfg.UUID]
+		if !ok || resolved.Error != "" {
+			return nil, fmt.Errorf("cannot resolve on-call coverage for %s", cfg.UUID)
+		}
+		members := make([]activeMember, 0, len(resolved.People))
+		names := []string{}
+		for _, p := range resolved.People {
+			members = append(members, activeMember{Name: stringOrNull(p.Name), Email: stringOrNull(p.Email), Rotation: stringOrNull(p.Rotation)})
+			if p.Name != "" {
+				names = append(names, p.Name)
+			}
+		}
+		rows = append(rows, OnCallScheduleDataModel{ID: types.StringValue(cfg.UUID), Name: types.StringValue(cfg.Name), Timezone: stringOrNull(cfg.Config.Timezone), OnCall: members, CurrentOnCall: stringOrNull(strings.Join(names, ", "))})
+	}
+	return rows, nil
 }

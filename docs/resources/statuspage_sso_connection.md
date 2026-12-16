@@ -25,13 +25,15 @@ variable "auth0_client_id" {
 variable "auth0_client_secret" {
   type      = string
   sensitive = true
+  ephemeral = true
 }
 
 resource "hyperping_statuspage_sso_connection" "auth0" {
-  name          = "Auth0"
-  issuer        = "https://acme.eu.auth0.com/"
-  client_id     = var.auth0_client_id
-  client_secret = var.auth0_client_secret
+  name                     = "Auth0"
+  issuer                   = "https://acme.eu.auth0.com/"
+  client_id                = var.auth0_client_id
+  client_secret_wo         = var.auth0_client_secret
+  client_secret_wo_version = 1
 
   # Only accounts with these email domains can sign in (omit for any).
   allowed_domains = ["acme.com"]
@@ -64,13 +66,17 @@ output "auth0_callback_url" {
 ### Required
 
 - `client_id` (String) Client ID of the application registered in the identity provider.
-- `client_secret` (String, Sensitive) Client secret of the application. Write-only on the API side: Hyperping never returns it, so a secret rotated outside Terraform is not detected. After `terraform import`, the next `apply` sends it once.
 - `issuer` (String) Issuer URL of the identity provider: the address before `/.well-known/openid-configuration` (e.g. `https://acme.eu.auth0.com/`). A bare domain also works. Hyperping stores the issuer the identity provider publishes; the configuration keeps its own spelling as long as it names the same identity provider (trailing slash, `https://`, discovery path). After `terraform import` the issuer reads back as stored: write it that way, or the first `apply` makes an update that changes nothing on the Hyperping side.
 - `name` (String) Name of the connection, shown in the dashboard.
 
 ### Optional
 
+> **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
+
 - `allowed_domains` (List of String) Email domains allowed to sign in (e.g. `["acme.com"]`). Empty = any account the identity provider signs in. When omitted, the domains set in the dashboard are kept.
+- `client_secret` (String, Sensitive) Client secret of the application. Write-only on the API side: Hyperping never returns it, so a secret rotated outside Terraform is not detected. After `terraform import`, the next `apply` sends it once.
+- `client_secret_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Write-only alternative to client_secret. Set client_secret_wo_version to rotate the secret. Requires Terraform 1.11 or later.
+- `client_secret_wo_version` (Number) Increment to send the write-only value again.
 
 ### Read-Only
 

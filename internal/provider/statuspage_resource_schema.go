@@ -6,8 +6,10 @@ package provider
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -55,6 +57,8 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 				MarkdownDescription: "Public URL of the status page (computed)",
 				Computed:            true,
 			},
+			"password_wo":         schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, MarkdownDescription: "Write-only alternative to password. Set password_wo_version to rotate the secret. Requires Terraform 1.11 or later.", Validators: []validator.String{stringvalidator.LengthAtLeast(1), stringvalidator.ConflictsWith(path.MatchRoot("password")), stringvalidator.AlsoRequires(path.MatchRoot("password_wo_version"))}},
+			"password_wo_version": schema.Int64Attribute{Optional: true, Description: "Increment to send the write-only value again.", Validators: []validator.Int64{int64validator.AlsoRequires(path.MatchRoot("password_wo"))}},
 			"password": schema.StringAttribute{
 				MarkdownDescription: "Password for password-protected status pages. Set this along with " +
 					"`settings.authentication.password_protection = true` to require visitors to enter a password.",
@@ -91,10 +95,10 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 						},
 					},
 					"default_language": schema.StringAttribute{
-						MarkdownDescription: "Default language code",
+						MarkdownDescription: "Defaults to the first element of languages. If specified it must equal that element.",
 						Optional:            true,
 						Computed:            true,
-						Default:             stringdefault.StaticString("en"),
+
 						Validators: []validator.String{
 							stringvalidator.OneOf(hyperping.AllowedLanguages...),
 						},
@@ -130,6 +134,8 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 							HexColor(),
 						},
 					},
+					"mcp_enabled": schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Enable Live MCP for this page."},
+					"calendar":    schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Show the incident calendar."},
 					"auto_refresh": schema.BoolAttribute{
 						MarkdownDescription: "Enable auto-refresh of status page",
 						Optional:            true,
@@ -185,6 +191,8 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 								Optional:            true,
 								Computed:            true,
 							},
+							"rss":     schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Allow RSS subscriptions."},
+							"webhook": schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Allow webhook subscriptions."},
 							"sms": schema.BoolAttribute{
 								MarkdownDescription: "Allow SMS subscriptions",
 								Optional:            true,
@@ -283,6 +291,8 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 										MarkdownDescription: "Type of the service, read from the API: `monitor`, `healthcheck`, `server` or `component`. Null for a group header.",
 										Computed:            true,
 									},
+									"hide_when_up":     schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Hide this service while it is healthy."},
+									"show_when_all_up": schema.BoolAttribute{Computed: true, MarkdownDescription: "Show the group when every service is healthy."},
 									"show_uptime": schema.BoolAttribute{
 										MarkdownDescription: "Show uptime bars. Supported for every service type, healthchecks included.",
 										Optional:            true,
@@ -328,6 +338,7 @@ func (r *StatusPageResource) Schema(ctx context.Context, req resource.SchemaRequ
 													MarkdownDescription: "Type of the service, read from the API: `monitor`, `healthcheck`, `server` or `component`. Null for a group header.",
 													Computed:            true,
 												},
+												"hide_when_up": schema.BoolAttribute{Optional: true, Computed: true, MarkdownDescription: "Hide this service while it is healthy."},
 												"show_uptime": schema.BoolAttribute{
 													MarkdownDescription: "Show uptime bars. Supported for every service type, healthchecks included.",
 													Optional:            true,

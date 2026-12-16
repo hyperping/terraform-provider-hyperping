@@ -8,18 +8,12 @@ on:
   workflow_dispatch:
   pull_request:
     paths-ignore:
-      - 'README.md'
       - 'docs/**'
-      - 'examples/**'
-      - '*.md'
   push:
     branches:
       - main
     paths-ignore:
-      - 'README.md'
       - 'docs/**'
-      - 'examples/**'
-      - '*.md'
 
 # Testing only needs permissions to read the repository contents.
 permissions:
@@ -61,6 +55,8 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_wrapper: false
+      - name: Validate Quick Start, resource examples and generated HCL
+        run: bash scripts/validate-examples.sh
       - name: Verify documentation is up-to-date
         run: |
           echo "Checking if documentation is up-to-date..."
@@ -156,32 +152,22 @@ jobs:
             -coverprofile=coverage.out -covermode=atomic \
             ./internal/...
 
-          # Exclude test infrastructure from coverage calculation
-          # These files are test helpers, not production code that needs testing
-          echo "Filtering out test infrastructure from coverage..."
-          grep -v "contract_validators.go" coverage.out | \
-          grep -v "contract_test_helpers.go" | \
-          grep -v "contract_example_test.go" > coverage_filtered.out || true
+      - name: Exercise local provider lifecycles with coverage
+        env:
+          TF_ACC: "1"
+          HYPERPING_ALLOW_LOCAL: "1"
+        run: |
+          # These tests use mock HTTP servers and need no account credentials.
+          tests='^TestAcc(Offline.*|MonitorGroupLifecycle|OnCallSchedules?DataSource_basic|EscalationPolic(y|ies)DataSource_basic|IntegrationsDataSource_basic|IntegrationDataSource|TeamMembersDataSource|(Schedule|TeamMember|ProjectSettings|EscalationPolicy)Resource_lifecycle|IntegrationResource_webhookLifecycle|HealthcheckResource_escalationPolicyContract|MonitorResource_(regionsOrderIgnored|requestHeadersWOVersion|browserCheck|portImportPlansNothing|portBareHostname)|IncidentResource_full|IncidentUpdateResource_allTypes|StatusPageResource_(full|withGroupedServices)|StatusPageSubscriberResource_email|OutageResource_full|MaintenanceResource_driftDetection_timeChange)$'
+          go test -count=1 -parallel 5 -run "$tests" -covermode=atomic \
+            -coverprofile=offline.out ./internal/provider
 
-          # Use filtered coverage if it has content, otherwise keep original
-          if [ -s coverage_filtered.out ]; then
-            mv coverage_filtered.out coverage.out
-            echo "OK: Excluded test infrastructure from coverage"
-          fi
+          # Combine profiles with the same mode. Go merges matching source ranges.
+          { cat coverage.out; tail -n +2 offline.out; } | \
+            grep -vE 'contract_validators.go|contract_test_helpers.go|contract_example_test.go' > coverage_filtered.out
+          mv coverage_filtered.out coverage.out
       - name: Check coverage threshold
         run: |
-          # Coverage Analysis:
-          # - Client package: 99%+ (pure unit tests - full coverage)
-          # - Provider non-CRUD code: 100% (factory, Configure, Metadata, Schema, mapping)
-          # - Provider CRUD: 0% unit tests (tested via acceptance tests - TF framework limitation)
-          # - Total: ~51% (reflects unit testable code, excluding test infrastructure)
-          #
-          # Note: CRUD operations (Create/Read/Update/Delete/ImportState) require TF Plugin
-          # Framework fixtures to unit test. These are thoroughly tested via acceptance tests.
-          #
-          # Excluded from coverage: Test infrastructure helpers (contract_validators.go,
-          # contract_test_helpers.go) - these are reusable test utilities, not production code.
-
           echo "=== Coverage Analysis ==="
           go tool cover -func=coverage.out | grep -E "total:"
 
@@ -190,13 +176,6 @@ jobs:
           echo ""
           echo "Production code coverage: ${TOTAL_COVERAGE}%"
           echo ""
-          echo "Coverage breakdown:"
-          echo "  - Client API code: ~95%+ (comprehensive unit tests)"
-          echo "  - Provider helpers/mapping: 100%"
-          echo "  - Provider CRUD: tested via acceptance tests (TestAcc*)"
-          echo "  - Test infrastructure: excluded from coverage"
-          echo ""
-
           # Threshold: 50% (production code only, excluding test infrastructure)
           if [ $(echo "$TOTAL_COVERAGE < 50" | bc -l) -eq 1 ]; then
             echo "FAIL: Coverage ${TOTAL_COVERAGE}% is below 50% threshold"

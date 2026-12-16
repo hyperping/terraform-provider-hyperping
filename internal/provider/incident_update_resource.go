@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -38,11 +39,14 @@ type IncidentUpdateResource struct {
 
 // IncidentUpdateResourceModel describes the resource data model.
 type IncidentUpdateResourceModel struct {
-	ID         types.String `tfsdk:"id"`
-	IncidentID types.String `tfsdk:"incident_id"`
-	Text       types.String `tfsdk:"text"`
-	Type       types.String `tfsdk:"type"`
-	Date       types.String `tfsdk:"date"`
+	Notify           types.Bool   `tfsdk:"notify_subscribers"`
+	DeleteRemote     types.Bool   `tfsdk:"delete_on_destroy"`
+	ID               types.String `tfsdk:"id"`
+	IncidentID       types.String `tfsdk:"incident_id"`
+	Text             types.String `tfsdk:"text"`
+	TextTranslations types.Map    `tfsdk:"text_translations"`
+	Type             types.String `tfsdk:"type"`
+	Date             types.String `tfsdk:"date"`
 }
 
 // Metadata returns the resource type name.
@@ -70,14 +74,12 @@ func (r *IncidentUpdateResource) Schema(_ context.Context, _ resource.SchemaRequ
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
+			"text_translations": translationAttribute("text", 10000),
 			"text": schema.StringAttribute{
 				MarkdownDescription: "The text content of the update (English).",
 				Required:            true,
 				Validators: []validator.String{
 					StringLength(1, 10000),
-				},
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
 				},
 			},
 			"type": schema.StringAttribute{
@@ -86,10 +88,9 @@ func (r *IncidentUpdateResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Validators: []validator.String{
 					stringvalidator.OneOf(hyperping.AllowedIncidentUpdateTypes...),
 				},
-				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
-				},
 			},
+			"notify_subscribers": schema.BoolAttribute{Optional: true, Description: "Notify subscribers on creation (API default true). Edits never notify."},
+			"delete_on_destroy":  schema.BoolAttribute{Optional: true, Description: "Also delete the message from Hyperping on destroy. Default false preserves the incident timeline."},
 			"date": schema.StringAttribute{
 				MarkdownDescription: "The date of the update in ISO 8601 format. If not provided, the current time is used.",
 				Optional:            true,
@@ -128,8 +129,10 @@ func (r *IncidentUpdateResource) Create(ctx context.Context, req resource.Create
 
 	// Build the request
 	addReq := hyperping.AddIncidentUpdateRequest{
-		Text: hyperping.LocalizedText{En: plan.Text.ValueString()},
-		Type: plan.Type.ValueString(),
+		NotifySubscribers: tfBoolToPtr(plan.Notify),
+		Date:              time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
+		Text:              localized(plan.Text, plan.TextTranslations),
+		Type:              plan.Type.ValueString(),
 	}
 
 	// Handle optional date
@@ -147,29 +150,32 @@ func (r *IncidentUpdateResource) Create(ctx context.Context, req resource.Create
 		return
 	}
 
-	// Find the update we just added by matching type and text content.
-	// Iterating in reverse since the newest update is most likely at the end.
-	var updateUUID string
-	var updateDate string
-	for i := len(incident.Updates) - 1; i >= 0; i-- {
-		u := incident.Updates[i]
-		if u.Type == addReq.Type && u.Text.En == addReq.Text.En {
-			updateUUID = u.UUID
-			updateDate = u.Date
+	// Current API returns the precise ID. Legacy results are sorted newest
+	// first. Match the timestamp as well when the caller supplied one.
+	var updateUUID, updateDate string
+	for _, u := range incident.Updates {
+		if incident.CreatedUpdateUUID != "" {
+			if u.UUID != incident.CreatedUpdateUUID {
+				continue
+			}
+		} else if u.Type != addReq.Type || u.Text.En != addReq.Text.En {
+			continue
+		}
+		updateUUID, updateDate = u.UUID, u.Date
+		if incident.CreatedUpdateUUID != "" || sameInstant(u.Date, addReq.Date) {
 			break
 		}
 	}
-	// Fallback to last update if no match found (e.g., API normalizes text)
-	if updateUUID == "" && len(incident.Updates) > 0 {
-		lastUpdate := incident.Updates[len(incident.Updates)-1]
-		updateUUID = lastUpdate.UUID
-		updateDate = lastUpdate.Date
+	if updateUUID == "" {
+		resp.Diagnostics.AddError("Cannot identify the created message", "Check the incident timeline before retrying. No matching message UUID was returned.")
+		return
 	}
 
+	plan.TextTranslations = translationsOf(addReq.Text, plan.TextTranslations)
 	// Set the composite ID (incident_id/update_id)
 	plan.ID = types.StringValue(fmt.Sprintf("%s/%s", plan.IncidentID.ValueString(), updateUUID))
 	if updateDate != "" {
-		plan.Date = types.StringValue(updateDate)
+		plan.Date = readInstant(plan.Date, updateDate)
 	} else {
 		plan.Date = types.StringNull()
 	}
@@ -215,8 +221,9 @@ func (r *IncidentUpdateResource) Read(ctx context.Context, req resource.ReadRequ
 	for _, update := range incident.Updates {
 		if update.UUID == updateID {
 			state.Text = types.StringValue(update.Text.En)
+			state.TextTranslations = translationsOf(update.Text, state.TextTranslations)
 			state.Type = types.StringValue(update.Type)
-			state.Date = types.StringValue(update.Date)
+			state.Date = readInstant(state.Date, update.Date)
 			found = true
 			break
 		}
@@ -231,9 +238,12 @@ func (r *IncidentUpdateResource) Read(ctx context.Context, req resource.ReadRequ
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
-// Update handles in-place updates. Since text, type, and incident_id all have
-// RequiresReplace plan modifiers, the only field that can trigger an in-place
-// update is date. Preserve computed fields from state and write the plan.
+type incidentMessageClient interface {
+	ModifyIncidentUpdate(context.Context, string, string, hyperping.AddIncidentUpdateRequest) error
+	DeleteIncidentUpdates(context.Context, string, []string) error
+}
+
+// Update edits the existing message in place, without re-notifying subscribers.
 func (r *IncidentUpdateResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
 	var plan IncidentUpdateResourceModel
 	var state IncidentUpdateResourceModel
@@ -244,9 +254,25 @@ func (r *IncidentUpdateResource) Update(ctx context.Context, req resource.Update
 		return
 	}
 
-	// Preserve computed fields from current state.
 	plan.ID = state.ID
-	plan.Date = state.Date
+	if isNullOrUnknown(plan.Date) {
+		plan.Date = state.Date
+	}
+	if !plan.Type.Equal(state.Type) || (!plan.Text.Equal(state.Text) || !plan.TextTranslations.Equal(state.TextTranslations)) || !plan.Date.Equal(state.Date) {
+		client, ok := r.client.(incidentMessageClient)
+		if !ok {
+			resp.Diagnostics.AddError("Cannot update message", "An incident message client is required.")
+			return
+		}
+		parent, id := parseIncidentUpdateID(state.ID.ValueString())
+		err := client.ModifyIncidentUpdate(ctx, parent, id, hyperping.AddIncidentUpdateRequest{
+			Type: plan.Type.ValueString(), Date: plan.Date.ValueString(), Text: localized(plan.Text, plan.TextTranslations),
+		})
+		if err != nil {
+			resp.Diagnostics.Append(NewUpdateErrorWithContext("Incident message", id, err))
+			return
+		}
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
 
@@ -260,7 +286,7 @@ func (r *IncidentUpdateResource) Delete(ctx context.Context, req resource.Delete
 	}
 
 	// Parse the composite ID
-	incidentID, _ := parseIncidentUpdateID(state.ID.ValueString())
+	incidentID, messageID := parseIncidentUpdateID(state.ID.ValueString())
 	if incidentID == "" {
 		resp.Diagnostics.AddError(
 			"Invalid Resource ID",
@@ -269,14 +295,22 @@ func (r *IncidentUpdateResource) Delete(ctx context.Context, req resource.Delete
 		return
 	}
 
-	// The Hyperping API does not support deleting individual incident updates.
-	// The resource is removed from Terraform state only — the update will persist
-	// in Hyperping's incident timeline as a permanent audit record.
+	if state.DeleteRemote.ValueBool() {
+		client, ok := r.client.(incidentMessageClient)
+		if !ok {
+			resp.Diagnostics.AddError("Cannot delete message", "An incident message client is required.")
+			return
+		}
+		if err := client.DeleteIncidentUpdates(ctx, incidentID, []string{messageID}); err != nil && !hyperping.IsNotFound(err) {
+			resp.Diagnostics.Append(NewDeleteErrorWithContext("Incident message", messageID, err))
+		}
+		return
+	}
 	resp.Diagnostics.AddWarning(
 		"Incident Update Not Deleted From Hyperping",
 		fmt.Sprintf("The incident update %s has been removed from Terraform state, "+
 			"but it still exists in Hyperping's incident timeline for incident %s. "+
-			"Incident updates are permanent audit records and cannot be deleted via the API.",
+			"Set delete_on_destroy before destroying to remove the message from the timeline.",
 			state.ID.ValueString(), incidentID),
 	)
 }

@@ -68,9 +68,10 @@ func TestProvider_Resources(t *testing.T) {
 	resources := p.Resources(context.Background())
 
 	// Monitor, Incident, IncidentUpdate, Maintenance, Outage, Healthcheck, StatusPage, StatusPageSubscriber,
-	// StatusPageSSOConnection
-	if len(resources) != 9 {
-		t.Errorf("expected 9 resources, got %d", len(resources))
+	// StatusPageSSOConnection, EscalationPolicy, Schedule, TeamMember, Integration, ProjectSettings, MonitorGroup
+	// Component, ServerTags, ServerMetricRule, ServerInstallToken, LogSource, LogRule
+	if len(resources) != 21 {
+		t.Errorf("expected 21 resources, got %d", len(resources))
 	}
 }
 
@@ -80,9 +81,9 @@ func TestProvider_DataSources(t *testing.T) {
 
 	// 16 original + 5 new:
 	// EscalationPolicies, EscalationPolicy, OnCallSchedules, OnCallSchedule, Integrations
-	// + StatusPageSSOConnection = 22
-	if len(dataSources) != 22 {
-		t.Errorf("expected 22 data sources, got %d", len(dataSources))
+	// + StatusPageSSOConnection + TeamMembers + Integration (REST) + MonitorGroup + MonitorGroups + Server + Servers + MaintenanceOccurrences = 29
+	if len(dataSources) != 29 {
+		t.Errorf("expected 29 data sources, got %d", len(dataSources))
 	}
 }
 

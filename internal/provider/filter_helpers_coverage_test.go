@@ -28,7 +28,7 @@ func TestMonitorFilterSchema(t *testing.T) {
 	assertSchemaIsOptional(t, s)
 	assertSchemaDescription(t, s, "Filter criteria for monitors")
 
-	expectedAttrs := []string{"name_regex", "protocol", "paused", "status", "project_uuid"}
+	expectedAttrs := []string{"name_regex", "protocol", "paused", "status", "project_uuid", "external_id", "group_id"}
 	assertSchemaAttributeNames(t, s, expectedAttrs)
 
 	assertStringAttrOptional(t, s, "name_regex")
@@ -143,9 +143,9 @@ func TestSchemaFunctions_AttributeCounts(t *testing.T) {
 			expectedCount: 1,
 		},
 		{
-			name:          "MonitorFilterSchema has 5 attributes",
+			name:          "MonitorFilterSchema has 7 attributes",
 			schemaFn:      MonitorFilterSchema,
-			expectedCount: 5,
+			expectedCount: 7,
 		},
 		{
 			name:          "IncidentFilterSchema has 3 attributes",

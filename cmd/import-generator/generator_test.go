@@ -613,6 +613,9 @@ func TestGenerateMonitorHCL_AllOptionalFields(t *testing.T) {
 	g.generateMonitorHCL(&sb, monitor)
 	result := sb.String()
 
+	if strings.Contains(result, "Bearer token") {
+		t.Fatal("generated HCL leaked a header")
+	}
 	assertions := []string{
 		`http_method = "POST"`,
 		`check_frequency = 30`,
@@ -625,7 +628,7 @@ func TestGenerateMonitorHCL_AllOptionalFields(t *testing.T) {
 		`escalation_policy = "esc_123"`,
 		`request_headers = [`,
 		`name  = "Auth"`,
-		`value = "Bearer token"`,
+		`value = var.headers_`,
 		`request_body = "{\"test\": true}"`,
 	}
 
@@ -713,7 +716,7 @@ func TestGenerateHealthcheckHCL_WithCron(t *testing.T) {
 		`name = "Backup Job"`,
 		`cron = "0 0 * * *"`,
 		`timezone = "America/New_York"`,
-		`grace_period = 300`,
+		`grace_period_value = 300`, `grace_period_type = "minutes"`,
 		`is_paused = true`,
 	}
 
@@ -779,8 +782,8 @@ func TestGenerateHealthcheckHCL_Minimal(t *testing.T) {
 	if strings.Contains(result, "paused =") {
 		t.Error("Should not include paused when false")
 	}
-	if strings.Contains(result, "grace_period") {
-		t.Error("Should not include zero grace_period")
+	if !strings.Contains(result, "grace_period_value = 0") || !strings.Contains(result, `grace_period_type = "minutes"`) {
+		t.Error("Zero grace still needs both required fields")
 	}
 }
 
@@ -1037,8 +1040,8 @@ func TestGenerateMaintenanceHCL_FallbackToName(t *testing.T) {
 	g.generateMaintenanceHCL(&sb, maintenance)
 	result := sb.String()
 
-	if !strings.Contains(result, `title = "Fallback Name"`) {
-		t.Errorf("Expected fallback to Name, got: %s", result)
+	if !strings.Contains(result, `name = "Fallback Name"`) || strings.Contains(result, "title =") {
+		t.Errorf("The internal name should not become a public title: %s", result)
 	}
 	if !strings.Contains(result, `"fallback_name"`) {
 		t.Errorf("Expected resource name from fallback, got: %s", result)
@@ -1084,7 +1087,7 @@ func TestGenerateOutageHCL_Basic(t *testing.T) {
 
 	assertions := []string{
 		`resource "hyperping_outage" "api_monitor"`,
-		`monitor_uuid = "mon_456"`,
+		`description = ""`,
 		`# Note: Outages are mostly read-only`,
 	}
 
@@ -1111,7 +1114,7 @@ func TestGenerateOutageHCL_WithDescription(t *testing.T) {
 	g.generateOutageHCL(&sb, outage)
 	result := sb.String()
 
-	if !strings.Contains(result, `# description = "Connection timeout"`) {
+	if !strings.Contains(result, `description = "Connection timeout"`) {
 		t.Errorf("Missing commented description, got: %s", result)
 	}
 }

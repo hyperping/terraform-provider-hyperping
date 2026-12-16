@@ -66,15 +66,20 @@ resource "hyperping_incident" "outage" {
 
 - `alerts_wait` (Number) Minutes to wait before sending alerts after an outage is detected. One of: `-1` (disabled), `0`, `1`, `2`, `3`, `5`, `10`, `30`, `60`.
 - `check_frequency` (Number) Check frequency in seconds.
+- `default_severity` (String) Severity for new incidents. Use an empty string to inherit the project default.
 - `dns_expected_answer` (String) Expected DNS answer to validate against.
 - `dns_nameserver` (String) Nameserver used for DNS queries.
 - `dns_record_type` (String) DNS record type for DNS-protocol monitors.
 - `domain_alert_days` (Number) Days before the domain registration expires to send an alert (`-1` = never).
 - `domain_expiration` (Number) Whole days until the domain registration expires. `null` when unknown or when the registry does not publish expiry dates (e.g. `.de`, `.eu`, `.ch`).
+- `double_check` (Boolean) Confirm failures before opening an incident.
+- `env_variable_names` (List of String) Browser checks only: the names of the env variables (values are never returned). `null` for other protocols.
 - `escalation_policy` (String) UUID of the escalation policy linked to this monitor.
 - `escalation_policy_name` (String) Human-readable name of the assigned escalation policy.
 - `expected_status_code` (String) Expected HTTP status code or pattern (e.g., `200`, `2xx`, `1xx-3xx`).
+- `external_id` (String) Unique identifier within the project. Set an empty string to remove it.
 - `follow_redirects` (Boolean) Whether the monitor follows HTTP redirects.
+- `group_id` (Number) Group ID. Use 0 to detach the monitor.
 - `http_method` (String) HTTP method used for checks (GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS).
 - `ip_version` (Number) IP version used to reach the target: `4` or `6` (IPv6 only).
 - `is_down` (Boolean) Whether the monitor is currently reporting as down.
@@ -84,15 +89,21 @@ resource "hyperping_incident" "outage" {
 - `project_uuid` (String) UUID of the project this monitor belongs to.
 - `protocol` (String) The protocol used for monitoring (http, port, icmp, dns).
 - `regions` (List of String) List of regions the monitor checks from.
+- `repeat_every` (Number) Minutes between repeated alerts. Zero disables repeats.
 - `request_body` (String) Request body for POST/PUT/PATCH requests.
 - `request_headers` (Attributes List) Custom HTTP headers sent with requests. (see [below for nested schema](#nestedatt--request_headers))
 - `required_keyword` (String) Keyword that must appear in the response body.
+- `script` (String) Browser checks only: the Playwright test code. `null` for other protocols.
+- `show_url` (Boolean) Display the URL.
+- `sort_order` (Number) Position in the monitor group.
 - `ssl_alert_days` (Number) Days before the TLS certificate expires to send the first expiry alert (`-1` = never).
 - `ssl_expiration` (Number) Whole days until the TLS certificate expires (rounded down).
 - `ssl_notify_on_change` (Boolean) Whether a notification is sent when the server starts serving a different TLS certificate.
 - `ssl_reminders` (Boolean) Whether reminders are also sent at the standard steps below `ssl_alert_days` (30, 15, 7, 3 and 1 days).
 - `status` (String) Current monitor status. Either `up` or `down`.
+- `timeout` (Number) Request timeout in seconds.
 - `url` (String) The URL being monitored.
+- `verify_ssl` (Boolean) Verify the TLS certificate when checking the endpoint.
 
 <a id="nestedatt--request_headers"></a>
 ### Nested Schema for `request_headers`
@@ -100,4 +111,5 @@ resource "hyperping_incident" "outage" {
 Read-Only:
 
 - `name` (String) Header name.
+- `secret` (Boolean) Whether the header is secret: Hyperping does not return its value, which is null.
 - `value` (String, Sensitive) Header value. Marked sensitive: masked in plan output and Terraform CLI display because monitor request headers commonly carry credentials (Authorization, Cookie).

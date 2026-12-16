@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -24,6 +25,9 @@ func (r *MonitorResource) ValidateConfig(ctx context.Context, req resource.Valid
 		return
 	}
 
+	// url and the browser-only attributes, by protocol (monitor_browser.go).
+	validateBrowserConfig(ctx, req, resp, protocol)
+
 	// Skip validation when protocol is unknown or null (module composition support).
 	if protocol.IsUnknown() || protocol.IsNull() {
 		return
@@ -33,12 +37,12 @@ func (r *MonitorResource) ValidateConfig(ctx context.Context, req resource.Valid
 
 	switch protocolValue {
 	case "icmp":
-		validateURLIsHTTP(ctx, req, resp)
+		validateURLIsHost(ctx, req, resp, "icmp")
 		validateNonHTTPProtocol(ctx, req, resp, "icmp")
 		validatePortNotSet(ctx, req, resp, "icmp")
 		validateDNSFieldsNotSet(ctx, req, resp, "icmp")
 	case "port":
-		validateURLIsHTTP(ctx, req, resp)
+		validateURLIsHost(ctx, req, resp, "port")
 		validateNonHTTPProtocol(ctx, req, resp, "port")
 		validatePortRequired(ctx, req, resp)
 		validateDNSFieldsNotSet(ctx, req, resp, "port")
@@ -49,11 +53,47 @@ func (r *MonitorResource) ValidateConfig(ctx context.Context, req resource.Valid
 	case "dns":
 		validateNonHTTPProtocol(ctx, req, resp, "dns")
 		validatePortNotSet(ctx, req, resp, "dns")
+	case protocolBrowser:
+		validateBrowserProtocol(ctx, req, resp)
 	}
 }
 
+// hostnamePattern is the hostname (or IPv4 address) the API accepts as the
+// target of a port or ICMP monitor (server/public/is-hostname.js).
+var hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.?$`)
+
+// validateURLIsHost checks the url of a port or ICMP monitor: a hostname
+// (`db.example.com`, `10.0.0.1`), or an http(s):// URL naming only a host,
+// which earlier versions required and which is sent as its hostname (#16).
+func validateURLIsHost(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse, protocol string) {
+	var urlVal types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("url"), &urlVal)...)
+	if resp.Diagnostics.HasError() || urlVal.IsNull() || urlVal.IsUnknown() {
+		return
+	}
+
+	value := urlVal.ValueString()
+	if strings.Contains(value, "://") {
+		u, err := url.Parse(value)
+		if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil &&
+			hostnamePattern.MatchString(u.Hostname()) && (u.Path == "" || u.Path == "/") && u.RawQuery == "" && u.Fragment == "" {
+			return
+		}
+	} else if len(value) <= 253 && hostnamePattern.MatchString(value) {
+		return
+	}
+
+	resp.Diagnostics.AddAttributeError(
+		path.Root("url"),
+		"Invalid URL Format",
+		fmt.Sprintf("The value %q is not a valid target for a %s monitor. Use a hostname or IP address "+
+			"(e.g., \"db.example.com\"), without a path or query; \"https://db.example.com\" is also accepted.", value, protocol),
+	)
+}
+
 // validateURLIsHTTP checks that the url attribute is a valid HTTP or HTTPS URL.
-// This applies to http, port, and icmp protocols. DNS monitors use bare domains instead.
+// This applies to the http protocol. Port and ICMP monitors take a hostname
+// (validateURLIsHost), DNS monitors a bare domain.
 func validateURLIsHTTP(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var urlVal types.String
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("url"), &urlVal)...)

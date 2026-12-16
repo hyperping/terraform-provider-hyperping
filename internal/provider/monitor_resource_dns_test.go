@@ -315,6 +315,9 @@ func TestAccMonitorResource_httpToDNSSwitch(t *testing.T) {
 				ResourceName:      "hyperping_monitor.test",
 				ImportState:       true,
 				ImportStateVerify: true,
+				// After a switch from http, state keeps the HTTP-only values the
+				// http monitor had (no diff), an import reads them as unset (#16).
+				ImportStateVerifyIgnore: []string{"http_method", "expected_status_code", "follow_redirects", "url"},
 			},
 		},
 	})

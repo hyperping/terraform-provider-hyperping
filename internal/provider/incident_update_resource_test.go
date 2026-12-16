@@ -31,6 +31,13 @@ type mockIncidentUpdateAPI struct {
 	resolveIncidentFunc func(ctx context.Context, uuid string, message string) (*hyperping.Incident, error)
 }
 
+func (m *mockIncidentUpdateAPI) ModifyIncidentUpdate(_ context.Context, _, _ string, _ hyperping.AddIncidentUpdateRequest) error {
+	return nil
+}
+func (m *mockIncidentUpdateAPI) DeleteIncidentUpdates(_ context.Context, _ string, _ []string) error {
+	return nil
+}
+
 func (m *mockIncidentUpdateAPI) ListIncidents(ctx context.Context) ([]hyperping.Incident, error) {
 	if m.listIncidentsFunc != nil {
 		return m.listIncidentsFunc(ctx)
@@ -109,11 +116,13 @@ func getIncidentUpdateSchema() resource.SchemaResponse {
 func incidentUpdateTFType() tftypes.Object {
 	return tftypes.Object{
 		AttributeTypes: map[string]tftypes.Type{
-			"id":          tftypes.String,
-			"incident_id": tftypes.String,
-			"text":        tftypes.String,
-			"type":        tftypes.String,
-			"date":        tftypes.String,
+			"id":                 tftypes.String,
+			"notify_subscribers": tftypes.Bool, "delete_on_destroy": tftypes.Bool,
+			"incident_id":       tftypes.String,
+			"text_translations": tftypes.Map{ElementType: tftypes.String},
+			"text":              tftypes.String,
+			"type":              tftypes.String,
+			"date":              tftypes.String,
 		},
 	}
 }
@@ -129,11 +138,13 @@ func buildIncidentUpdatePlan(incidentID, text, updateType, date string) tfsdk.Pl
 	}
 
 	raw := tftypes.NewValue(objType, map[string]tftypes.Value{
-		"id":          tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
-		"incident_id": tftypes.NewValue(tftypes.String, incidentID),
-		"text":        tftypes.NewValue(tftypes.String, text),
-		"type":        tftypes.NewValue(tftypes.String, updateType),
-		"date":        dateVal,
+		"id":                 tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
+		"notify_subscribers": tftypes.NewValue(tftypes.Bool, nil), "delete_on_destroy": tftypes.NewValue(tftypes.Bool, nil),
+		"incident_id":       tftypes.NewValue(tftypes.String, incidentID),
+		"text_translations": tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"text":              tftypes.NewValue(tftypes.String, text),
+		"type":              tftypes.NewValue(tftypes.String, updateType),
+		"date":              dateVal,
 	})
 
 	return tfsdk.Plan{
@@ -153,11 +164,13 @@ func buildIncidentUpdateState(id, incidentID, text, updateType, date string) tfs
 	}
 
 	raw := tftypes.NewValue(objType, map[string]tftypes.Value{
-		"id":          tftypes.NewValue(tftypes.String, id),
-		"incident_id": tftypes.NewValue(tftypes.String, incidentID),
-		"text":        tftypes.NewValue(tftypes.String, text),
-		"type":        tftypes.NewValue(tftypes.String, updateType),
-		"date":        dateVal,
+		"id":                 tftypes.NewValue(tftypes.String, id),
+		"notify_subscribers": tftypes.NewValue(tftypes.Bool, nil), "delete_on_destroy": tftypes.NewValue(tftypes.Bool, nil),
+		"incident_id":       tftypes.NewValue(tftypes.String, incidentID),
+		"text_translations": tftypes.NewValue(tftypes.Map{ElementType: tftypes.String}, nil),
+		"text":              tftypes.NewValue(tftypes.String, text),
+		"type":              tftypes.NewValue(tftypes.String, updateType),
+		"date":              dateVal,
 	})
 
 	return tfsdk.State{
@@ -440,13 +453,11 @@ func TestIncidentUpdateResource_Create_APIError(t *testing.T) {
 	}
 }
 
-func TestIncidentUpdateResource_Create_FallbackToLastUpdate(t *testing.T) {
-	// When no matching type+text is found (e.g., API normalizes text),
-	// the resource should fall back to the last update.
+func TestIncidentUpdateResource_Create_UseReturnedUUID(t *testing.T) {
 	mock := &mockIncidentUpdateAPI{
 		addIncidentUpdateFunc: func(_ context.Context, _ string, _ hyperping.AddIncidentUpdateRequest) (*hyperping.Incident, error) {
 			return &hyperping.Incident{
-				UUID: "incident-uuid-1",
+				UUID: "incident-uuid-1", CreatedUpdateUUID: "update-uuid-normalized",
 				Updates: []hyperping.IncidentUpdate{
 					{UUID: "update-uuid-old", Date: "2026-01-01T00:00:00Z", Text: hyperping.LocalizedText{En: "Old"}, Type: "investigating"},
 					// The API normalized the text, so it doesn't match the request exactly
@@ -478,7 +489,7 @@ func TestIncidentUpdateResource_Create_FallbackToLastUpdate(t *testing.T) {
 		t.Fatalf("failed to read state: %v", diags.Errors())
 	}
 
-	// Should fall back to the last update
+	// The returned UUID wins even when the text was normalized.
 	expectedID := "incident-uuid-1/update-uuid-normalized"
 	if state.ID.ValueString() != expectedID {
 		t.Errorf("expected fallback ID %q, got %q", expectedID, state.ID.ValueString())
@@ -511,23 +522,8 @@ func TestIncidentUpdateResource_Create_EmptyUpdatesNoDate(t *testing.T) {
 
 	r.Create(ctx, req, resp)
 
-	if resp.Diagnostics.HasError() {
-		t.Fatalf("unexpected errors: %v", resp.Diagnostics.Errors())
-	}
-
-	var state IncidentUpdateResourceModel
-	diags := resp.State.Get(ctx, &state)
-	if diags.HasError() {
-		t.Fatalf("failed to read state: %v", diags.Errors())
-	}
-
-	// Should have empty update UUID and null date
-	expectedID := "incident-uuid-1/"
-	if state.ID.ValueString() != expectedID {
-		t.Errorf("expected ID %q (empty update UUID), got %q", expectedID, state.ID.ValueString())
-	}
-	if !state.Date.IsNull() {
-		t.Errorf("expected null date when no updates, got %q", state.Date.ValueString())
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("an empty response must not create a composite ID without a message UUID")
 	}
 }
 

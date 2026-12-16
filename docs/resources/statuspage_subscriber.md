@@ -72,8 +72,9 @@ resource "hyperping_statuspage_subscriber" "team_emails" {
 
 # Reference status page from another resource
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 # Note: Slack subscribers must be configured via Hyperping OAuth flow
@@ -100,6 +101,7 @@ resource "hyperping_statuspage" "production" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
+- `contact_wo_version` (Number) Increment when replacing the write-only email, phone or Teams webhook.
 - `email` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Email address (required when type=email). Write-only: never persisted to state (requires Terraform >= 1.11). Rotating the value requires replacing the subscriber; write-only attributes are null in state, so an edit alone produces no diff.
 - `language` (String) Preferred language code (default: en)
 - `phone` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Phone number (required when type=sms). Write-only: never persisted to state (requires Terraform >= 1.11). Rotating the value requires replacing the subscriber; write-only attributes are null in state, so an edit alone produces no diff.

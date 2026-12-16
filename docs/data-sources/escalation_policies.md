@@ -27,14 +27,27 @@ Read-Only:
 
 - `id` (String) The unique identifier (UUID) of the policy.
 - `name` (String) The name of the policy.
-- `steps` (Attributes List) The escalation steps. (see [below for nested schema](#nestedatt--policies--steps))
-- `team` (String) The team name this policy belongs to.
+- `steps` (Attributes List) The escalation steps, in order. (see [below for nested schema](#nestedatt--policies--steps))
+- `team` (String, Deprecated) Always empty: escalation policies do not belong to a team.
 
 <a id="nestedatt--policies--steps"></a>
 ### Nested Schema for `policies.steps`
 
 Read-Only:
 
-- `delay` (Number) Delay in minutes before the step is triggered.
-- `target_id` (String) The ID of the escalation target.
-- `target_type` (String) The type of the escalation target (user, schedule, integration).
+- `delay` (Number, Deprecated) Same as `wait_before`.
+- `target_id` (String, Deprecated) The `uuid` (or legacy `value`) of the first target of the step. A step can alert several targets: use `targets`.
+- `target_type` (String, Deprecated) The `type` of the first target of the step. A step can alert several targets: use `targets`.
+- `targets` (Attributes List) Who or what the step alerts. (see [below for nested schema](#nestedatt--policies--steps--targets))
+- `uuid` (String) The identifier of the step (`step_…`).
+- `wait_before` (Number) Minutes to wait, after the previous step (or the start of the outage for the first one), before this step alerts.
+
+<a id="nestedatt--policies--steps--targets"></a>
+### Nested Schema for `policies.steps.targets`
+
+Read-Only:
+
+- `method` (String) `email`, `sms` or `phonecall` when the target is alerted by that method only. Null when a person is alerted by the methods they chose themselves, and for integrations.
+- `type` (String) `user`, `everyone` (every member of the project), `schedule` (who is on call), `integration` (Slack, Teams, webhook…), or `legacy` (a target kept from an older policy).
+- `uuid` (String) The user (`usr_…`), on-call schedule (`sch_…`) or integration uuid. Null for `everyone` and `legacy`.
+- `value` (String) The stored value of a `legacy` target (e.g. `email`). Null otherwise.

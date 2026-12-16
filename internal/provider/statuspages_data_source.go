@@ -133,6 +133,8 @@ func (d *StatusPagesDataSource) Schema(ctx context.Context, req datasource.Schem
 									MarkdownDescription: "Accent color (hex)",
 									Computed:            true,
 								},
+								"mcp_enabled": schema.BoolAttribute{Computed: true, MarkdownDescription: "Enable Live MCP for this page."},
+								"calendar":    schema.BoolAttribute{Computed: true, MarkdownDescription: "Show the incident calendar."},
 								"auto_refresh": schema.BoolAttribute{
 									MarkdownDescription: "Auto-refresh enabled",
 									Computed:            true,
@@ -171,6 +173,8 @@ func (d *StatusPagesDataSource) Schema(ctx context.Context, req datasource.Schem
 									Attributes: map[string]schema.Attribute{
 										"enabled": schema.BoolAttribute{MarkdownDescription: "Subscriptions enabled", Computed: true},
 										"email":   schema.BoolAttribute{MarkdownDescription: "Email subscriptions allowed", Computed: true},
+										"rss":     schema.BoolAttribute{Computed: true, MarkdownDescription: "Allow RSS subscriptions."},
+										"webhook": schema.BoolAttribute{Computed: true, MarkdownDescription: "Allow webhook subscriptions."},
 										"sms":     schema.BoolAttribute{MarkdownDescription: "SMS subscriptions allowed", Computed: true},
 										"slack":   schema.BoolAttribute{MarkdownDescription: "Slack subscriptions allowed", Computed: true},
 										"teams":   schema.BoolAttribute{MarkdownDescription: "Teams subscriptions allowed", Computed: true},
@@ -235,6 +239,8 @@ func (d *StatusPagesDataSource) Schema(ctx context.Context, req datasource.Schem
 												"type": schema.StringAttribute{
 													Computed: true,
 												},
+												"hide_when_up":     schema.BoolAttribute{Computed: true, MarkdownDescription: "Hide this service while it is healthy."},
+												"show_when_all_up": schema.BoolAttribute{Computed: true, MarkdownDescription: "Show the group when every service is healthy."},
 												"show_uptime": schema.BoolAttribute{
 													MarkdownDescription: "Show uptime percentage",
 													Computed:            true,
@@ -273,6 +279,7 @@ func (d *StatusPagesDataSource) Schema(ctx context.Context, req datasource.Schem
 															"type": schema.StringAttribute{
 																Computed: true,
 															},
+															"hide_when_up": schema.BoolAttribute{Computed: true, MarkdownDescription: "Hide this service while it is healthy."},
 															"show_uptime": schema.BoolAttribute{
 																MarkdownDescription: "Show uptime percentage",
 																Computed:            true,

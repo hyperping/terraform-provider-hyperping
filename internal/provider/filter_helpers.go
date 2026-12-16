@@ -56,6 +56,8 @@ func MonitorFilterSchema() schema.SingleNestedAttribute {
 					stringvalidator.OneOf("up", "down"),
 				},
 			},
+			"group_id":    schema.Int64Attribute{Optional: true, Description: "Filter by numeric group ID (0 for ungrouped)."},
+			"external_id": schema.StringAttribute{Optional: true, Description: "Filter by exact external ID."},
 			"project_uuid": schema.StringAttribute{
 				Optional:            true,
 				MarkdownDescription: "Filter monitors by project UUID (exact match).",

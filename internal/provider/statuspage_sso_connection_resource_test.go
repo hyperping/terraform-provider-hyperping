@@ -44,10 +44,13 @@ func TestStatusPageSSOConnectionResource_Schema(t *testing.T) {
 	if resp.Diagnostics.HasError() {
 		t.Fatalf("schema diagnostics: %v", resp.Diagnostics)
 	}
-	for _, name := range []string{"name", "issuer", "client_id", "client_secret"} {
+	for _, name := range []string{"name", "issuer", "client_id"} {
 		if !resp.Schema.Attributes[name].IsRequired() {
 			t.Errorf("%s must be required", name)
 		}
+	}
+	if !resp.Schema.Attributes["client_secret_wo"].IsSensitive() || !resp.Schema.Attributes["client_secret_wo"].IsWriteOnly() {
+		t.Error("client_secret_wo must be sensitive and write-only")
 	}
 	if !resp.Schema.Attributes["client_secret"].IsSensitive() {
 		t.Error("client_secret must be sensitive")
@@ -483,4 +486,28 @@ func TestAccStatusPageSSOConnectionResource_deleteRefusedWhileUsed(t *testing.T)
 			},
 		},
 	})
+}
+
+func TestAccOfflineOIDCSecretRotation(t *testing.T) {
+	server := newMockSSOServer(t)
+	defer server.Close()
+	const address = "hyperping_statuspage_sso_connection.auth0"
+	step := func(version int) tfresource.TestStep {
+		secret := fmt.Sprintf("secret-%d", version)
+		config := testAccSSOConnectionConfig(server.URL, "Auth0", "https://acme.eu.auth0.com/", secret, fmt.Sprintf("client_secret_wo_version = %d", version))
+		return tfresource.TestStep{Config: strings.Replace(config, "client_secret =", "client_secret_wo =", 1), Check: tfresource.ComposeTestCheckFunc(
+			tfresource.TestCheckNoResourceAttr(address, "client_secret"),
+			tfresource.TestCheckNoResourceAttr(address, "client_secret_wo"),
+			func(state *terraform.State) error {
+				server.mu.Lock()
+				defer server.mu.Unlock()
+				id := state.RootModule().Resources[address].Primary.ID
+				if server.secrets[id] != secret {
+					return fmt.Errorf("the identity provider did not receive credential version %d", version)
+				}
+				return nil
+			},
+		)}
+	}
+	tfresource.Test(t, tfresource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories, Steps: []tfresource.TestStep{step(1), step(2)}})
 }

@@ -143,6 +143,8 @@ func TestPopulateBoolSettings(t *testing.T) {
 		}
 
 		attrs := map[string]attr.Value{
+			"calendar":                 types.BoolNull(),
+			"mcp_enabled":              types.BoolNull(),
 			"auto_refresh":             types.BoolValue(true),
 			"banner_header":            types.BoolValue(false),
 			"hide_powered_by":          types.BoolValue(true),
@@ -171,6 +173,8 @@ func TestPopulateBoolSettings(t *testing.T) {
 		}
 
 		attrs := map[string]attr.Value{
+			"calendar":                 types.BoolNull(),
+			"mcp_enabled":              types.BoolNull(),
 			"auto_refresh":             types.BoolNull(),
 			"banner_header":            types.BoolNull(),
 			"hide_powered_by":          types.BoolNull(),

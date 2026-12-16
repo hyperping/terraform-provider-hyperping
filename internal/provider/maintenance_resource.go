@@ -44,10 +44,14 @@ type MaintenanceResource struct {
 
 // MaintenanceResourceModel describes the resource data model.
 type MaintenanceResourceModel struct {
+	Timezone            types.String `tfsdk:"timezone"`
+	TextUpdateID        types.Int64  `tfsdk:"text_update_id"`
 	ID                  types.String `tfsdk:"id"`
 	Name                types.String `tfsdk:"name"`
 	Title               types.String `tfsdk:"title"`
+	TitleTranslations   types.Map    `tfsdk:"title_translations"`
 	Text                types.String `tfsdk:"text"`
+	TextTranslations    types.Map    `tfsdk:"text_translations"`
 	StartDate           types.String `tfsdk:"start_date"`
 	EndDate             types.String `tfsdk:"end_date"`
 	Monitors            types.List   `tfsdk:"monitors"`
@@ -74,6 +78,9 @@ func (r *MaintenanceResource) Schema(_ context.Context, _ resource.SchemaRequest
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"timezone": schema.StringAttribute{Optional: true, Computed: true, Validators: []validator.String{Timezone(), StringLength(1, 64), stringvalidator.NoneOf("Local")}, Description: "IANA time zone for this window. Defaults to the project time zone. Changing the zone replaces the window.",
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown(), stringplanmodifier.RequiresReplaceIfConfigured()}},
+			"text_update_id": schema.Int64Attribute{Computed: true, Description: "Message managed by text. Other messages are preserved."},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "The internal name of the maintenance window.",
 				Required:            true,
@@ -81,6 +88,7 @@ func (r *MaintenanceResource) Schema(_ context.Context, _ resource.SchemaRequest
 					StringLength(1, 255),
 				},
 			},
+			"title_translations": translationAttribute("title", 255),
 			"title": schema.StringAttribute{
 				MarkdownDescription: "The public title of the maintenance window (English).",
 				Optional:            true,
@@ -88,6 +96,7 @@ func (r *MaintenanceResource) Schema(_ context.Context, _ resource.SchemaRequest
 					StringLength(1, 255),
 				},
 			},
+			"text_translations": translationAttribute("text", 10000),
 			"text": schema.StringAttribute{
 				MarkdownDescription: "The description text of the maintenance (English).",
 				Optional:            true,
@@ -180,18 +189,19 @@ func (r *MaintenanceResource) Create(ctx context.Context, req resource.CreateReq
 	// Build create request
 	createReq := hyperping.CreateMaintenanceRequest{
 		Name:      plan.Name.ValueString(),
+		Timezone:  plan.Timezone.ValueString(),
 		StartDate: startDate,
 		EndDate:   endDate,
 	}
 
 	// Handle optional title
 	if !plan.Title.IsNull() {
-		createReq.Title = hyperping.LocalizedText{En: plan.Title.ValueString()}
+		createReq.Title = localized(plan.Title, plan.TitleTranslations)
 	}
 
 	// Handle optional text
 	if !plan.Text.IsNull() {
-		createReq.Text = hyperping.LocalizedText{En: plan.Text.ValueString()}
+		createReq.Text = localized(plan.Text, plan.TextTranslations)
 	}
 
 	// Handle monitors (required)
@@ -231,6 +241,10 @@ func (r *MaintenanceResource) Create(ctx context.Context, req resource.CreateReq
 	plan.ID = types.StringValue(createResp.UUID)
 
 	// Map API response to Terraform state (POST now returns complete object)
+	plan.TextUpdateID = types.Int64Null()
+	if !plan.Text.IsNull() && len(createResp.Updates) == 1 && createResp.Updates[0].ID > 0 {
+		plan.TextUpdateID = types.Int64Value(int64(createResp.Updates[0].ID))
+	}
 	r.mapMaintenanceToModel(createResp, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -276,17 +290,16 @@ func buildMaintenanceUpdateRequest(ctx context.Context, plan *MaintenanceResourc
 		updateReq.Name = &name
 	}
 
-	if !plan.Title.Equal(state.Title) {
-		title := hyperping.LocalizedText{En: plan.Title.ValueString()}
+	if !plan.Title.Equal(state.Title) || !plan.TitleTranslations.Equal(state.TitleTranslations) {
+		title := localized(plan.Title, plan.TitleTranslations)
 		updateReq.Title = &title
 	}
 
-	if !plan.Text.Equal(state.Text) {
-		// When text is cleared (set to null), ValueString() returns "" and the API
-		// receives {"en":""}. This is the correct behavior for this API: sending an
-		// empty string clears the text field on the Hyperping side.
-		text := hyperping.LocalizedText{En: plan.Text.ValueString()}
+	if !plan.Text.Equal(state.Text) || !plan.TextTranslations.Equal(state.TextTranslations) {
+		// An empty object removes only the message identified by text_update_id.
+		text := localized(plan.Text, plan.TextTranslations)
 		updateReq.Text = &text
+		updateReq.TextUpdateID = tfIntToPtr(state.TextUpdateID)
 	}
 
 	if !plan.StartDate.Equal(state.StartDate) {
@@ -363,6 +376,12 @@ func (r *MaintenanceResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	// Map API response to Terraform state (PUT now returns complete object)
+	plan.TextUpdateID = state.TextUpdateID
+	if plan.Text.IsNull() {
+		plan.TextUpdateID = types.Int64Null()
+	} else if updateResp.CreatedTextID != nil {
+		plan.TextUpdateID = intPtrToTF(updateResp.CreatedTextID)
+	}
 	r.mapMaintenanceToModel(updateResp, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -519,6 +538,9 @@ func (r *MaintenanceResource) mapMaintenanceToModel(maintenance *hyperping.Maint
 	model.Name = types.StringValue(maintenance.Name)
 
 	// Handle title
+	model.Timezone = stringOrNull(maintenance.Timezone)
+	model.TitleTranslations = translationsOf(maintenance.Title, model.TitleTranslations)
+	model.TextTranslations = translationsOf(maintenance.Text, model.TextTranslations)
 	if maintenance.Title.En != "" {
 		model.Title = types.StringValue(maintenance.Title.En)
 	} else {
@@ -534,15 +556,28 @@ func (r *MaintenanceResource) mapMaintenanceToModel(maintenance *hyperping.Maint
 	// If empty and model.Text is already set (from plan), keep the existing value
 	// This prevents state drift when API doesn't return the field
 
+	if !isNullOrUnknown(model.TextUpdateID) {
+		id := model.TextUpdateID.ValueInt64()
+		model.Text = types.StringNull()
+		model.TextUpdateID = types.Int64Null()
+		for _, u := range maintenance.Updates {
+			if int64(u.ID) == id {
+				model.Text = types.StringValue(u.Text.En)
+				model.TextTranslations = translationsOf(u.Text, model.TextTranslations)
+				model.TextUpdateID = types.Int64Value(id)
+				break
+			}
+		}
+	}
 	// Handle dates
 	if maintenance.StartDate != nil {
-		model.StartDate = types.StringValue(*maintenance.StartDate)
+		model.StartDate = readInstant(model.StartDate, *maintenance.StartDate)
 	} else {
 		model.StartDate = types.StringNull()
 	}
 
 	if maintenance.EndDate != nil {
-		model.EndDate = types.StringValue(*maintenance.EndDate)
+		model.EndDate = readInstant(model.EndDate, *maintenance.EndDate)
 	} else {
 		model.EndDate = types.StringNull()
 	}

@@ -102,6 +102,15 @@ func MapMonitorCommonFields(monitor *hyperping.Monitor, diags *diag.Diagnostics)
 	// Handle SSL/domain expiry alert settings and domain_expiration (read-only, nullable)
 	result.SSLAlertDays = intPtrToTF(monitor.SSLAlertDays)
 	result.IPVersion = intPtrToTF(monitor.IPVersion)
+	result.ShowURL = boolPtrToTF(monitor.ShowURL)
+	result.Timeout = intPtrToTF(monitor.Timeout)
+	result.DoubleCheck = boolPtrToTF(monitor.DoubleCheck)
+	result.RepeatEvery = intPtrToTF(monitor.RepeatEvery)
+	result.DefaultSeverity = stringPtrToTF(monitor.DefaultSeverity)
+	result.VerifySSL = boolPtrToTF(monitor.VerifySSL)
+	result.ExternalID = stringPtrToTF(monitor.ExternalID)
+	result.SortOrder = intPtrToTF(monitor.SortOrder)
+	result.GroupID = intPtrToTF(monitor.GroupID)
 	result.SSLReminders = boolPtrToTF(monitor.SSLReminders)
 	result.SSLNotifyOnChange = boolPtrToTF(monitor.SSLNotifyOnChange)
 	result.DomainAlertDays = intPtrToTF(monitor.DomainAlertDays)
@@ -143,6 +152,15 @@ type MonitorCommonFields struct {
 	IsDown               types.Bool
 	SSLExpiration        types.Int64
 	SSLAlertDays         types.Int64
+	GroupID              types.Int64
+	SortOrder            types.Int64
+	ExternalID           types.String
+	DoubleCheck          types.Bool
+	RepeatEvery          types.Int64
+	DefaultSeverity      types.String
+	VerifySSL            types.Bool
+	Timeout              types.Int64
+	ShowURL              types.Bool
 	IPVersion            types.Int64
 	SSLReminders         types.Bool
 	SSLNotifyOnChange    types.Bool
@@ -170,8 +188,9 @@ func mapStringSliceToList(slice []string, diags *diag.Diagnostics) types.List {
 // RequestHeaderAttrTypes returns the attribute types for request headers.
 func RequestHeaderAttrTypes() map[string]attr.Type {
 	return map[string]attr.Type{
-		"name":  types.StringType,
-		"value": types.StringType,
+		"name":   types.StringType,
+		"value":  types.StringType,
+		"secret": types.BoolType,
 	}
 }
 
@@ -195,9 +214,10 @@ func acknowledgedByAttrTypes() map[string]attr.Type {
 }
 
 // nullifyRequestHeaderValues returns a copy of a request_headers list with every
-// nested `value` set to null while preserving the header names. The `value` field
-// is write-only (TF-09): it must never be persisted to state, but the names are
-// kept so the configured header set is reflected in state and on import.
+// nested `value` set to null while preserving the header names and secret
+// flags. The `value` field is write-only (TF-09): it must never be persisted
+// to state, but the names are kept so the configured header set is reflected
+// in state and on import.
 func nullifyRequestHeaderValues(list types.List, diags *diag.Diagnostics) types.List {
 	if list.IsNull() || list.IsUnknown() {
 		return list
@@ -212,9 +232,11 @@ func nullifyRequestHeaderValues(list types.List, diags *diag.Diagnostics) types.
 			newElems = append(newElems, e)
 			continue
 		}
+		secret := attrBool(obj.Attributes())
 		obj, objDiags := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-			"name":  obj.Attributes()["name"],
-			"value": types.StringNull(),
+			"name":   obj.Attributes()["name"],
+			"value":  types.StringNull(),
+			"secret": secret,
 		})
 		diags.Append(objDiags...)
 		newElems = append(newElems, obj)
@@ -233,9 +255,12 @@ func mapRequestHeadersToTFList(headers []hyperping.RequestHeader, diags *diag.Di
 
 	values := make([]attr.Value, len(headers))
 	for i, h := range headers {
+		// The secret flag is not in the hyperping-go model: false here,
+		// set from the raw response by applySecretHeaderFlags.
 		obj, objDiags := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-			"name":  types.StringValue(h.Name),
-			"value": types.StringValue(h.Value),
+			"name":   types.StringValue(h.Name),
+			"value":  types.StringValue(h.Value),
+			"secret": types.BoolValue(false),
 		})
 		diags.Append(objDiags...)
 		values[i] = obj

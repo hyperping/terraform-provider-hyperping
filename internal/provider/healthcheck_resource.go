@@ -69,7 +69,7 @@ func (r *HealthcheckResource) Schema(_ context.Context, _ resource.SchemaRequest
 		MarkdownDescription: "Manages a Hyperping healthcheck for cron job monitoring (dead man's switch).",
 
 		Attributes: map[string]schema.Attribute{
-			"id": schema.StringAttribute{
+			"id": schema.StringAttribute{Sensitive: true,
 				MarkdownDescription: "The unique identifier of the healthcheck (`tok_…`). It is also the secret token of the ping URL: to show the healthcheck on a status page, use `public_id`.",
 				Computed:            true,
 				PlanModifiers: []planmodifier.String{
@@ -135,7 +135,7 @@ func (r *HealthcheckResource) Schema(_ context.Context, _ resource.SchemaRequest
 				},
 			},
 			"escalation_policy": schema.StringAttribute{
-				MarkdownDescription: "UUID of the escalation policy to link to this healthcheck.",
+				MarkdownDescription: "UUID of the escalation policy to link to this healthcheck. Removing it unlinks the policy.",
 				Optional:            true,
 				Validators: []validator.String{
 					UUIDFormat(),
@@ -152,11 +152,11 @@ func (r *HealthcheckResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Computed:            true,
 			},
 			"period": schema.Int64Attribute{
-				MarkdownDescription: "Calculated period in seconds (read-only).",
+				MarkdownDescription: "Calculated period in minutes (read-only).",
 				Computed:            true,
 			},
 			"grace_period": schema.Int64Attribute{
-				MarkdownDescription: "Calculated grace period in seconds (read-only).",
+				MarkdownDescription: "Calculated grace period in minutes (read-only).",
 				Computed:            true,
 			},
 			"last_ping": schema.StringAttribute{
@@ -297,8 +297,9 @@ func (r *HealthcheckResource) Create(ctx context.Context, req resource.CreateReq
 	wantPaused := !plan.IsPaused.IsNull() && plan.IsPaused.ValueBool()
 
 	createReq := buildCreateHealthcheckRequest(&plan)
+	plannedPolicy := plan.EscalationPolicy
 
-	created, err := r.client.CreateHealthcheck(ctx, createReq)
+	created, err := r.client.CreateHealthcheck(withWireHook(ctx, healthcheckHook()), createReq)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error creating healthcheck",
@@ -312,7 +313,7 @@ func (r *HealthcheckResource) Create(ctx context.Context, req resource.CreateReq
 	plan.ID = types.StringValue(created.UUID)
 
 	// Read back full state
-	healthcheck, err := r.client.GetHealthcheck(ctx, created.UUID)
+	healthcheck, storedPolicy, err := getHealthcheckWithPolicy(ctx, r.client, created.UUID)
 	if err != nil {
 		// Write partial state with just the ID so the resource isn't orphaned.
 		resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
@@ -326,6 +327,7 @@ func (r *HealthcheckResource) Create(ctx context.Context, req resource.CreateReq
 	}
 
 	r.mapHealthcheckToModel(healthcheck, &plan)
+	checkHealthcheckEscalationPolicy(plannedPolicy, storedPolicy, &plan, &resp.Diagnostics)
 
 	// If user requested paused, call the pause API. On failure, still write state
 	// (the resource exists remotely) but surface a warning so the user knows
@@ -387,7 +389,7 @@ func (r *HealthcheckResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 
-	healthcheck, err := r.client.GetHealthcheck(ctx, state.ID.ValueString())
+	healthcheck, storedPolicy, err := getHealthcheckWithPolicy(ctx, r.client, state.ID.ValueString())
 	if err != nil {
 		if hyperping.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
@@ -401,6 +403,7 @@ func (r *HealthcheckResource) Read(ctx context.Context, req resource.ReadRequest
 	}
 
 	r.mapHealthcheckToModel(healthcheck, &state)
+	state.EscalationPolicy = storedPolicy
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
@@ -439,7 +442,8 @@ func (r *HealthcheckResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	// Read back final state
-	healthcheck, err := r.client.GetHealthcheck(ctx, state.ID.ValueString())
+	plannedPolicy := plan.EscalationPolicy
+	healthcheck, storedPolicy, err := getHealthcheckWithPolicy(ctx, r.client, state.ID.ValueString())
 	if err != nil {
 		// Write plan values to state as best-effort fallback so state reflects
 		// the update that was already applied to the API.
@@ -454,6 +458,7 @@ func (r *HealthcheckResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	r.mapHealthcheckToModel(healthcheck, &plan)
+	checkHealthcheckEscalationPolicy(plannedPolicy, storedPolicy, &plan, &resp.Diagnostics)
 
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 }
@@ -529,6 +534,7 @@ func applyHealthcheckBehaviorFields(plan, state *HealthcheckResourceModel, updat
 	}
 	if !plan.EscalationPolicy.Equal(state.EscalationPolicy) {
 		if plan.EscalationPolicy.IsNull() {
+			// Sent as null (unlink) by healthcheckHook.
 			empty := ""
 			updateReq.EscalationPolicy = &empty
 		} else {
@@ -552,7 +558,7 @@ func (r *HealthcheckResource) applyFieldChanges(ctx context.Context, plan, state
 		return
 	}
 
-	_, err := r.client.UpdateHealthcheck(ctx, state.ID.ValueString(), updateReq)
+	_, err := r.client.UpdateHealthcheck(withWireHook(ctx, healthcheckHook()), state.ID.ValueString(), updateReq)
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error updating healthcheck",
@@ -604,10 +610,7 @@ func (r *HealthcheckResource) Delete(ctx context.Context, req resource.DeleteReq
 
 	resp.Diagnostics.AddWarning(
 		"Healthcheck deleted — ping URL is now inactive",
-		fmt.Sprintf("The healthcheck %s and its ping URL (%s) have been destroyed. "+
-			"Any cron jobs still pinging this URL will receive errors. "+
-			"Update or disable those jobs to avoid false alerts.",
-			state.ID.ValueString(), state.PingURL.ValueString()),
+		"The ping URL is inactive. Remove it from any scheduled jobs.",
 	)
 }
 

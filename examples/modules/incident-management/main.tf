@@ -93,15 +93,12 @@ resource "hyperping_maintenance" "window" {
   }
 }
 
-# Create manual outages for monitors
+# Create manual outages
 resource "hyperping_outage" "manual" {
   for_each = local.outages
 
-  monitor_uuid = each.value.monitor_uuid
-  start_date   = each.value.start_date
-  end_date     = each.value.end_date
-  status_code  = each.value.status_code
-  description  = each.value.description
+  description            = each.value.description
+  escalation_policy_uuid = each.value.escalation_policy_uuid
 
   lifecycle {
     # All fields are ForceNew - any change triggers recreate

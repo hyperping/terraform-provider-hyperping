@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 
@@ -27,34 +26,30 @@ func TestAccOutageResource_escalationPolicy(t *testing.T) {
 	server := newMockOutageServerWithEscalation(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			// Create with escalation_policy_uuid
 			{
-				Config: testAccOutageResourceConfig_withEscalationPolicy(server.URL, startDate, endDate, "ep_test_123"),
+				Config: testAccOutageResourceConfig_withEscalationPolicy(server.URL, "ep_test_123"),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "escalation_policy_uuid", "ep_test_123"),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", "mon_escalation_test"),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "status_code", "503"),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", ""),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "status_code", "0"),
 				),
 			},
 			// Update escalation_policy_uuid (triggers ForceNew)
 			{
-				Config: testAccOutageResourceConfig_withEscalationPolicy(server.URL, startDate, endDate, "ep_test_456"),
+				Config: testAccOutageResourceConfig_withEscalationPolicy(server.URL, "ep_test_456"),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "escalation_policy_uuid", "ep_test_456"),
 				),
 			},
 			// Clear escalation_policy_uuid (omit from config)
 			{
-				Config: testAccOutageResourceConfig_withoutEscalationPolicy(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_withoutEscalationPolicy(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", "mon_escalation_test"),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", ""),
 					tfresource.TestCheckNoResourceAttr("hyperping_outage.test", "escalation_policy_uuid"),
 				),
 			},
@@ -68,10 +63,6 @@ func TestAccOutageResource_escalationPolicy(t *testing.T) {
 func TestAccOutageResource_statusCodeRanges(t *testing.T) {
 	server := newMockOutageServerWithStatusCodes(t)
 	defer server.Close()
-
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
 
 	statusCodeTests := []struct {
 		code        int
@@ -100,7 +91,8 @@ func TestAccOutageResource_statusCodeRanges(t *testing.T) {
 
 	for _, tc := range statusCodeTests {
 		steps = append(steps, tfresource.TestStep{
-			Config: testAccOutageResourceConfig_withStatusCode(server.URL, startDate, endDate, tc.code, tc.description),
+			PreConfig: func() { server.reportedCode = tc.code },
+			Config:    testAccOutageResourceConfig_withStatusCode(server.URL, tc.description),
 			Check: tfresource.ComposeAggregateTestCheckFunc(
 				tfresource.TestCheckResourceAttr("hyperping_outage.test", "status_code", fmt.Sprintf("%d", tc.code)),
 				tfresource.TestCheckResourceAttr("hyperping_outage.test", "description", tc.description),
@@ -124,16 +116,12 @@ func TestAccOutageResource_computedFields(t *testing.T) {
 	server := newMockOutageServerWithComputed(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-2 * time.Hour).Format(time.RFC3339)
-	endDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			// Ongoing outage (no end_date)
 			{
-				Config: testAccOutageResourceConfig_computedOngoing(server.URL, startDate),
+				Config: testAccOutageResourceConfig_computedOngoing(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "outage_type", "manual"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "is_resolved", "false"),
@@ -143,7 +131,7 @@ func TestAccOutageResource_computedFields(t *testing.T) {
 			},
 			// Resolved outage (with end_date)
 			{
-				Config: testAccOutageResourceConfig_computedResolved(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_computedResolved(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "outage_type", "manual"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "is_resolved", "true"),
@@ -164,16 +152,12 @@ func TestAccOutageResource_nestedComputedObjects(t *testing.T) {
 	server := newMockOutageServerWithNested(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			// Outage with monitor object
 			{
-				Config: testAccOutageResourceConfig_nestedObjects(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_nestedObjects(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					// Verify monitor nested object
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor.uuid", "mon_nested_test"),
@@ -186,7 +170,7 @@ func TestAccOutageResource_nestedComputedObjects(t *testing.T) {
 			},
 			// Test with acknowledged outage
 			{
-				Config: testAccOutageResourceConfig_acknowledged(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_acknowledged(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					// Verify acknowledged_by nested object
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "acknowledged_by.uuid", "user_123"),
@@ -200,7 +184,7 @@ func TestAccOutageResource_nestedComputedObjects(t *testing.T) {
 
 // Config helpers
 
-func testAccOutageResourceConfig_withEscalationPolicy(baseURL, startDate, endDate, escalationPolicyUUID string) string {
+func testAccOutageResourceConfig_withEscalationPolicy(baseURL, escalationPolicyUUID string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -208,17 +192,13 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid            = "mon_escalation_test"
-  start_date              = %[2]q
-  end_date                = %[3]q
-  status_code             = 503
   description             = "Service unavailable with escalation"
-  escalation_policy_uuid  = %[4]q
+  escalation_policy_uuid  = %[2]q
 }
-`, baseURL, startDate, endDate, escalationPolicyUUID)
+`, baseURL, escalationPolicyUUID)
 }
 
-func testAccOutageResourceConfig_withoutEscalationPolicy(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_withoutEscalationPolicy(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -226,16 +206,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_escalation_test"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 503
   description  = "Service unavailable without escalation"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_withStatusCode(baseURL, startDate, endDate string, statusCode int, description string) string {
+func testAccOutageResourceConfig_withStatusCode(baseURL, description string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -243,16 +219,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_status_test"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = %[4]d
-  description  = %[5]q
+  description  = %[2]q
 }
-`, baseURL, startDate, endDate, statusCode, description)
+`, baseURL, description)
 }
 
-func testAccOutageResourceConfig_computedOngoing(baseURL, startDate string) string {
+func testAccOutageResourceConfig_computedOngoing(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -260,15 +232,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_computed_test"
-  start_date   = %[2]q
-  status_code  = 500
   description  = "Ongoing outage for computed field testing"
 }
-`, baseURL, startDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_computedResolved(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_computedResolved(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -276,16 +245,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_computed_test"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 500
   description  = "Resolved outage for computed field testing"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_nestedObjects(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_nestedObjects(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -293,16 +258,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_nested_test"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 503
   description  = "Testing nested monitor object"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_acknowledged(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_acknowledged(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -310,13 +271,9 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_acknowledged_test"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 500
   description  = "Testing acknowledged_by object"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
 // Mock server implementations
@@ -373,13 +330,13 @@ func (m *mockOutageServerWithEscalation) createOutage(w http.ResponseWriter, r *
 
 	outage := map[string]interface{}{
 		"uuid":             id,
-		"startDate":        req["startDate"],
+		"startDate":        "2026-01-01T10:00:00Z",
 		"outageType":       "manual",
 		"isResolved":       false,
 		"durationMs":       0,
 		"detectedLocation": "test-location",
 		"monitor": map[string]interface{}{
-			"uuid":     req["monitorUuid"],
+			"uuid":     "",
 			"name":     "Test Monitor",
 			"url":      "https://example.com",
 			"protocol": "https",
@@ -450,6 +407,7 @@ func (m *mockOutageServerWithEscalation) deleteOutage(w http.ResponseWriter, r *
 }
 
 type mockOutageServerWithStatusCodes struct {
+	reportedCode int
 	*httptest.Server
 	t       *testing.T
 	outages map[string]map[string]interface{}
@@ -501,13 +459,13 @@ func (m *mockOutageServerWithStatusCodes) createOutage(w http.ResponseWriter, r 
 
 	outage := map[string]interface{}{
 		"uuid":             id,
-		"startDate":        req["startDate"],
+		"startDate":        "2026-01-01T10:00:00Z",
 		"outageType":       "manual",
 		"isResolved":       true,
 		"durationMs":       3600000,
 		"detectedLocation": "test-location",
 		"monitor": map[string]interface{}{
-			"uuid":     req["monitorUuid"],
+			"uuid":     "",
 			"name":     "Test Monitor",
 			"url":      "https://example.com",
 			"protocol": "https",
@@ -518,10 +476,7 @@ func (m *mockOutageServerWithStatusCodes) createOutage(w http.ResponseWriter, r 
 		outage["endDate"] = endDate
 	}
 
-	if statusCode, ok := req["statusCode"].(float64); ok {
-		outage["statusCode"] = int(statusCode)
-	}
-
+	outage["statusCode"] = m.reportedCode
 	if description, ok := req["description"].(string); ok {
 		outage["description"] = description
 	}
@@ -616,10 +571,7 @@ func (m *mockOutageServerWithComputed) createOutage(w http.ResponseWriter, r *ht
 	m.counter++
 	id := fmt.Sprintf("outage_comp_%d", m.counter)
 
-	hasEndDate := false
-	if _, ok := req["endDate"].(string); ok {
-		hasEndDate = true
-	}
+	hasEndDate := req["description"] == "Resolved outage for computed field testing"
 
 	location := "us-east-1"
 	durationMs := 1800000 // 30 minutes for ongoing
@@ -633,23 +585,22 @@ func (m *mockOutageServerWithComputed) createOutage(w http.ResponseWriter, r *ht
 
 	outage := map[string]interface{}{
 		"uuid":             id,
-		"startDate":        req["startDate"],
+		"startDate":        "2026-01-01T10:00:00Z",
 		"outageType":       "manual",
 		"isResolved":       isResolved,
 		"durationMs":       durationMs,
 		"detectedLocation": location,
 		"monitor": map[string]interface{}{
-			"uuid":     req["monitorUuid"],
+			"uuid":     "",
 			"name":     "Test Monitor",
 			"url":      "https://example.com",
 			"protocol": "https",
 		},
 	}
 
-	if endDate, ok := req["endDate"].(string); ok {
-		outage["endDate"] = endDate
+	if hasEndDate {
+		outage["endDate"] = "2026-01-01T11:00:00Z"
 	}
-
 	if statusCode, ok := req["statusCode"].(float64); ok {
 		outage["statusCode"] = int(statusCode)
 	}
@@ -748,12 +699,12 @@ func (m *mockOutageServerWithNested) createOutage(w http.ResponseWriter, r *http
 	m.counter++
 	id := fmt.Sprintf("outage_nested_%d", m.counter)
 
-	monitorUUID := req["monitorUuid"].(string)
-	isAcknowledged := monitorUUID == "mon_acknowledged_test"
+	monitorUUID := "mon_nested_test"
+	isAcknowledged := req["description"] == "Testing acknowledged_by object"
 
 	outage := map[string]interface{}{
 		"uuid":             id,
-		"startDate":        req["startDate"],
+		"startDate":        "2026-01-01T10:00:00Z",
 		"outageType":       "manual",
 		"isResolved":       true,
 		"durationMs":       3600000,

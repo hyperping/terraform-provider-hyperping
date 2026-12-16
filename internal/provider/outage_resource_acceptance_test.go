@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	tfresource "github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -23,20 +22,16 @@ func TestAccOutageResource_basic(t *testing.T) {
 	server := newMockOutageServer(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			// Create and Read testing
 			{
-				Config: testAccOutageResourceConfig_basic(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_basic(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", "mon_test123"),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", startDate),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "end_date", endDate),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", ""),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", "2026-01-01T10:00:00Z"),
+					tfresource.TestCheckNoResourceAttr("hyperping_outage.test", "end_date"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "outage_type", "manual"),
 					tfresource.TestCheckResourceAttrSet("hyperping_outage.test", "id"),
 				),
@@ -55,20 +50,16 @@ func TestAccOutageResource_full(t *testing.T) {
 	server := newMockOutageServer(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-2 * time.Hour).Format(time.RFC3339)
-	endDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			{
-				Config: testAccOutageResourceConfig_full(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_full(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", "mon_test456"),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", startDate),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "end_date", endDate),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "status_code", "500"),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", ""),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", "2026-01-01T10:00:00Z"),
+					tfresource.TestCheckNoResourceAttr("hyperping_outage.test", "end_date"),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "status_code", "0"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "description", "Server error"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "outage_type", "manual"),
 				),
@@ -81,17 +72,14 @@ func TestAccOutageResource_ongoing(t *testing.T) {
 	server := newMockOutageServer(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			{
-				Config: testAccOutageResourceConfig_ongoing(server.URL, startDate),
+				Config: testAccOutageResourceConfig_ongoing(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", "mon_test789"),
-					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", startDate),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "monitor_uuid", ""),
+					tfresource.TestCheckResourceAttr("hyperping_outage.test", "start_date", "2026-01-01T10:00:00Z"),
 					tfresource.TestCheckResourceAttr("hyperping_outage.test", "is_resolved", "false"),
 				),
 			},
@@ -103,15 +91,11 @@ func TestAccOutageResource_disappears(t *testing.T) {
 	server := newMockOutageServer(t)
 	defer server.Close()
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			{
-				Config: testAccOutageResourceConfig_basic(server.URL, startDate, endDate),
+				Config: testAccOutageResourceConfig_basic(server.URL),
 				Check: tfresource.ComposeAggregateTestCheckFunc(
 					tfresource.TestCheckResourceAttrSet("hyperping_outage.test", "id"),
 					testAccCheckOutageDisappears(server),
@@ -128,15 +112,11 @@ func TestAccOutageResource_createError(t *testing.T) {
 
 	server.setCreateError(true)
 
-	now := time.Now().UTC()
-	startDate := now.Add(-1 * time.Hour).Format(time.RFC3339)
-	endDate := now.Format(time.RFC3339)
-
 	tfresource.ParallelTest(t, tfresource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		Steps: []tfresource.TestStep{
 			{
-				Config:      testAccOutageResourceConfig_basic(server.URL, startDate, endDate),
+				Config:      testAccOutageResourceConfig_basic(server.URL),
 				ExpectError: regexp.MustCompile(`Could not create outage`),
 			},
 		},
@@ -145,7 +125,7 @@ func TestAccOutageResource_createError(t *testing.T) {
 
 // Helper functions
 
-func testAccOutageResourceConfig_basic(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_basic(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -153,16 +133,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_test123"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 503
   description  = "Service unavailable"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_full(baseURL, startDate, endDate string) string {
+func testAccOutageResourceConfig_full(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -170,16 +146,12 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_test456"
-  start_date   = %[2]q
-  end_date     = %[3]q
-  status_code  = 500
   description  = "Server error"
 }
-`, baseURL, startDate, endDate)
+`, baseURL)
 }
 
-func testAccOutageResourceConfig_ongoing(baseURL, startDate string) string {
+func testAccOutageResourceConfig_ongoing(baseURL string) string {
 	return fmt.Sprintf(`
 provider "hyperping" {
   api_key  = "test_api_key"
@@ -187,12 +159,9 @@ provider "hyperping" {
 }
 
 resource "hyperping_outage" "test" {
-  monitor_uuid = "mon_test789"
-  start_date   = %[2]q
-  status_code  = 504
   description  = "Gateway timeout"
 }
-`, baseURL, startDate)
+`, baseURL)
 }
 
 func testAccCheckOutageDisappears(server *mockOutageServer) tfresource.TestCheckFunc {
@@ -266,28 +235,26 @@ func (m *mockOutageServer) createOutage(w http.ResponseWriter, r *http.Request) 
 
 	outage := map[string]interface{}{
 		"uuid":             id,
-		"startDate":        req["startDate"],
+		"startDate":        "2026-01-01T10:00:00Z",
 		"outageType":       "manual",
 		"isResolved":       false,
 		"durationMs":       0,
 		"detectedLocation": "test-location",
 		"monitor": map[string]interface{}{
-			"uuid":     req["monitorUuid"],
+			"uuid":     "",
 			"name":     "Test Monitor",
 			"url":      "https://example.com",
 			"protocol": "https",
 		},
 	}
 
-	if endDate, ok := req["endDate"].(string); ok {
-		outage["endDate"] = endDate
-		outage["isResolved"] = true
+	for _, key := range []string{"monitorUuid", "statusCode", "startDate", "endDate"} {
+		if _, ok := req[key]; ok {
+			http.Error(w, "read-only field "+key, http.StatusBadRequest)
+			return
+		}
 	}
-
-	if statusCode, ok := req["statusCode"].(float64); ok {
-		outage["statusCode"] = int(statusCode)
-	}
-
+	outage["statusCode"] = 0
 	if description, ok := req["description"].(string); ok {
 		outage["description"] = description
 	}

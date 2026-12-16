@@ -40,9 +40,13 @@ type IncidentResource struct {
 
 // IncidentResourceModel describes the resource data model.
 type IncidentResourceModel struct {
+	TextUpdateUUID     types.String `tfsdk:"text_update_uuid"`
+	Notify             types.Bool   `tfsdk:"notify_subscribers"`
 	ID                 types.String `tfsdk:"id"`
 	Title              types.String `tfsdk:"title"`
+	TitleTranslations  types.Map    `tfsdk:"title_translations"`
 	Text               types.String `tfsdk:"text"`
+	TextTranslations   types.Map    `tfsdk:"text_translations"`
 	Type               types.String `tfsdk:"type"`
 	AffectedComponents types.List   `tfsdk:"affected_components"`
 	StatusPages        types.List   `tfsdk:"status_pages"`
@@ -67,6 +71,9 @@ func (r *IncidentResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"text_update_uuid":   schema.StringAttribute{Computed: true, Description: "UUID of the initial message managed by text."},
+			"notify_subscribers": schema.BoolAttribute{Optional: true, Description: "Notify subscribers when publishing the initial message. Defaults to false."},
+			"title_translations": translationAttribute("title", 255),
 			"title": schema.StringAttribute{
 				MarkdownDescription: "The title of the incident (English).",
 				Required:            true,
@@ -74,9 +81,10 @@ func (r *IncidentResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 					StringLength(1, 255),
 				},
 			},
+			"text_translations": translationAttribute("text", 10000),
 			"text": schema.StringAttribute{
-				MarkdownDescription: "The description text of the incident (English).",
-				Required:            true,
+				MarkdownDescription: "Initial incident message (English). Omit to manage the timeline separately.",
+				Optional:            true, Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Validators: []validator.String{
 					StringLength(1, 10000),
 				},
@@ -107,8 +115,8 @@ func (r *IncidentResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				},
 			},
 			"date": schema.StringAttribute{
-				MarkdownDescription: "The date of the incident in ISO 8601 format (read-only).",
-				Computed:            true,
+				MarkdownDescription: "The start of the incident in ISO 8601 format.", Optional: true, Validators: []validator.String{ISO8601()},
+				Computed: true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 				},
@@ -143,8 +151,9 @@ func (r *IncidentResource) Create(ctx context.Context, req resource.CreateReques
 
 	// Build create request with localized text
 	createReq := hyperping.CreateIncidentRequest{
-		Title: hyperping.LocalizedText{En: plan.Title.ValueString()},
-		Text:  hyperping.LocalizedText{En: plan.Text.ValueString()},
+		Date: plan.Date.ValueString(), NotifySubscribers: tfBoolToPtr(plan.Notify),
+		Title: localized(plan.Title, plan.TitleTranslations),
+		Text:  localized(plan.Text, plan.TextTranslations),
 		Type:  plan.Type.ValueString(),
 	}
 
@@ -176,6 +185,10 @@ func (r *IncidentResource) Create(ctx context.Context, req resource.CreateReques
 	plan.ID = types.StringValue(createResp.UUID)
 
 	// Map API response to Terraform state (POST now returns complete object)
+	plan.TextUpdateUUID = types.StringNull()
+	if len(createResp.Updates) == 1 {
+		plan.TextUpdateUUID = types.StringValue(createResp.Updates[0].UUID)
+	}
 	r.mapIncidentToModel(createResp, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -226,8 +239,8 @@ func (r *IncidentResource) Update(ctx context.Context, req resource.UpdateReques
 	updateReq := hyperping.UpdateIncidentRequest{}
 
 	// Only include changed fields
-	if !plan.Title.Equal(state.Title) {
-		title := hyperping.LocalizedText{En: plan.Title.ValueString()}
+	if !plan.Title.Equal(state.Title) || !plan.TitleTranslations.Equal(state.TitleTranslations) {
+		title := localized(plan.Title, plan.TitleTranslations)
 		updateReq.Title = &title
 	}
 
@@ -252,9 +265,13 @@ func (r *IncidentResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 
 	// Handle text
-	if !plan.Text.Equal(state.Text) {
-		text := hyperping.LocalizedText{En: plan.Text.ValueString()}
+	if !plan.Date.Equal(state.Date) {
+		updateReq.Date = tfStringToPtr(plan.Date)
+	}
+	if !isNullOrUnknown(plan.Text) && (!plan.Text.Equal(state.Text) || !plan.TextTranslations.Equal(state.TextTranslations)) {
+		text := localized(plan.Text, plan.TextTranslations)
 		updateReq.Text = &text
+		updateReq.TextUpdateUUID = state.TextUpdateUUID.ValueString()
 	}
 
 	// Handle status_pages
@@ -275,6 +292,10 @@ func (r *IncidentResource) Update(ctx context.Context, req resource.UpdateReques
 	}
 
 	// Map API response to Terraform state (PUT now returns complete object)
+	plan.TextUpdateUUID = state.TextUpdateUUID
+	if updateResp.CreatedUpdateUUID != "" {
+		plan.TextUpdateUUID = types.StringValue(updateResp.CreatedUpdateUUID)
+	}
 	r.mapIncidentToModel(updateResp, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -316,6 +337,8 @@ func (r *IncidentResource) ImportState(ctx context.Context, req resource.ImportS
 // mapIncidentToModel maps a hyperping.Incident to the Terraform model.
 func (r *IncidentResource) mapIncidentToModel(incident *hyperping.Incident, model *IncidentResourceModel, diags *diag.Diagnostics) {
 	model.ID = types.StringValue(incident.UUID)
+	model.TitleTranslations = translationsOf(incident.Title, model.TitleTranslations)
+	model.TextTranslations = translationsOf(incident.Text, model.TextTranslations)
 	model.Title = types.StringValue(incident.Title.En)
 
 	// NOTE: Text field behavior - Hyperping API quirk
@@ -332,11 +355,24 @@ func (r *IncidentResource) mapIncidentToModel(incident *hyperping.Incident, mode
 		model.Text = types.StringValue("")
 	}
 
+	if !isNullOrUnknown(model.TextUpdateUUID) {
+		id := model.TextUpdateUUID.ValueString()
+		model.TextUpdateUUID = types.StringNull()
+		model.Text = types.StringNull()
+		for _, u := range incident.Updates {
+			if u.UUID == id {
+				model.Text = types.StringValue(u.Text.En)
+				model.TextTranslations = translationsOf(u.Text, model.TextTranslations)
+				model.TextUpdateUUID = types.StringValue(id)
+				break
+			}
+		}
+	}
 	model.Type = types.StringValue(incident.Type)
 
 	// Handle date
 	if incident.Date != "" {
-		model.Date = types.StringValue(incident.Date)
+		model.Date = readInstant(model.Date, incident.Date)
 	} else {
 		model.Date = types.StringNull()
 	}

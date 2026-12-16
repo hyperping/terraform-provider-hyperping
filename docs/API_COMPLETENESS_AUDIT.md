@@ -1,5 +1,7 @@
 # API Completeness Audit
 
+> This is the historical audit of v1.0.7. For the current branch see the [upgrade guide](guides/project-management-upgrade.md) and generated resource reference.
+
 **Date:** 2026-02-13
 **Version:** v1.0.7 (audit baseline)
 **Auditor:** terraform-provider-hyperping team
@@ -390,7 +392,7 @@ This audit comprehensively reviews the Hyperping API coverage in the terraform-p
 
 ### 8.1 Escalation Policies
 
-**Status:** ❌ NOT IMPLEMENTED
+**Status:** ✅ IMPLEMENTED (Unreleased): `hyperping_escalation_policy` resource on `/v2/escalation-policies`
 **Priority:** P1 (High)
 
 **API Endpoints Available:**
@@ -417,7 +419,7 @@ This audit comprehensively reviews the Hyperping API coverage in the terraform-p
 
 ### 8.2 Notification Channels / Integrations
 
-**Status:** ❌ NOT IMPLEMENTED
+**Status:** ✅ IMPLEMENTED (Unreleased): `hyperping_integration` resource (types created from a form: webhook, Discord, Teams, Google Chat, Telegram, PagerDuty, Opsgenie, JSM) and data source (every type, Slack included) on `/v2/integrations`
 **Priority:** P1 (High)
 
 **API Endpoints (Estimated):**
@@ -440,7 +442,7 @@ This audit comprehensively reviews the Hyperping API coverage in the terraform-p
 
 ### 8.3 Projects / Workspaces
 
-**Status:** ❌ NOT IMPLEMENTED
+**Status:** ✅ PARTIAL (Unreleased): `hyperping_project_settings` manages the settings of the API key's project on `/v2/project` (projects themselves are not created or deleted through the API)
 **Priority:** P2 (Medium)
 
 **Evidence:**
@@ -459,7 +461,7 @@ This audit comprehensively reviews the Hyperping API coverage in the terraform-p
 
 ### 8.4 Team Management
 
-**Status:** ❌ NOT IMPLEMENTED
+**Status:** ✅ IMPLEMENTED (Unreleased): `hyperping_team_member` resource on `/v2/team-members` (invitation by email, role, removal; owners stay dashboard-managed)
 **Priority:** P2 (Medium)
 
 **API Endpoints (Estimated):**

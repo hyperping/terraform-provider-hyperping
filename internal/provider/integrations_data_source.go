@@ -27,7 +27,7 @@ func NewIntegrationsDataSource() datasource.DataSource {
 
 // IntegrationsDataSource defines the data source implementation.
 type IntegrationsDataSource struct {
-	client *hyperping.MCPClient
+	client hyperping.MCPTransport
 }
 
 // IntegrationsDataSourceModel describes the data source data model.
@@ -44,6 +44,9 @@ type IntegrationDataModel struct {
 	Enabled    types.Bool   `tfsdk:"enabled"`
 	LastTestAt types.String `tfsdk:"last_test_at"`
 	CreatedAt  types.String `tfsdk:"created_at"`
+	// DisconnectedAt is when Hyperping lost access to the channel (a removed
+	// Slack app, a revoked token): null while it works.
+	DisconnectedAt types.String `tfsdk:"disconnected_at"`
 }
 
 // Metadata returns the data source type name.
@@ -76,20 +79,28 @@ func (d *IntegrationsDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 							Computed:            true,
 						},
 						"type": schema.StringAttribute{
-							MarkdownDescription: "The type of the integration (email, slack, webhook, pagerduty).",
-							Computed:            true,
+							MarkdownDescription: "The channel of the integration: `slack`, `teams`, `discord`, `telegram`, `webhook`, " +
+								"`pagerduty`, `opsgenie`, `googlechat`… On-call schedules are listed too, with type `schedule`.",
+							Computed: true,
 						},
 						"enabled": schema.BoolAttribute{
-							MarkdownDescription: "Whether the integration is enabled.",
-							Computed:            true,
+							MarkdownDescription: "Whether the integration can deliver alerts: `false` once Hyperping lost access " +
+								"to the channel (see `disconnected_at`).",
+							Computed: true,
 						},
 						"last_test_at": schema.StringAttribute{
-							MarkdownDescription: "The last time the integration was tested.",
+							MarkdownDescription: "Always null: the API does not return when an integration was last tested.",
+							DeprecationMessage:  "The API does not return when an integration was last tested: last_test_at is always null and will be removed in a future major version.",
 							Computed:            true,
 						},
 						"created_at": schema.StringAttribute{
-							MarkdownDescription: "The time the integration was created.",
+							MarkdownDescription: "When the integration was created (ISO 8601).",
 							Computed:            true,
+						},
+						"disconnected_at": schema.StringAttribute{
+							MarkdownDescription: "When Hyperping lost access to the channel (a removed Slack app, a revoked token), " +
+								"ISO 8601. Null while the integration works.",
+							Computed: true,
 						},
 					},
 				},
@@ -110,7 +121,7 @@ func (d *IntegrationsDataSource) Configure(_ context.Context, req datasource.Con
 		return
 	}
 
-	d.client = clients.MCP
+	d.client = clients.MCPTools
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -123,7 +134,7 @@ func (d *IntegrationsDataSource) Read(ctx context.Context, _ datasource.ReadRequ
 		return
 	}
 
-	integrations, err := d.client.ListIntegrations(ctx)
+	integrations, err := listIntegrations(ctx, d.client)
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("Integrations", "", err))
 		return
@@ -134,12 +145,13 @@ func (d *IntegrationsDataSource) Read(ctx context.Context, _ datasource.ReadRequ
 
 	for _, i := range integrations {
 		state.Integrations = append(state.Integrations, IntegrationDataModel{
-			ID:         types.StringValue(i.UUID),
-			Name:       types.StringValue(i.Name),
-			Type:       types.StringValue(i.Type),
-			Enabled:    types.BoolValue(i.Enabled),
-			LastTestAt: types.StringValue(i.LastTestAt),
-			CreatedAt:  types.StringValue(i.CreatedAt),
+			ID:             types.StringValue(i.UUID),
+			Name:           types.StringValue(i.Name),
+			Type:           types.StringValue(i.Channel),
+			Enabled:        types.BoolValue(i.DisconnectedAt == ""),
+			LastTestAt:     types.StringNull(),
+			CreatedAt:      stringOrNull(i.CreatedAt),
+			DisconnectedAt: stringOrNull(i.DisconnectedAt),
 		})
 		ids = append(ids, types.StringValue(i.UUID))
 	}

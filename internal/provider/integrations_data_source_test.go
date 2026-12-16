@@ -96,7 +96,7 @@ func TestIntegrationsDataSource_Configure(t *testing.T) {
 			t.Fatalf("NewMcpTransport: %v", err)
 		}
 		mcpClient := hyperping.NewMCPClient(transport)
-		clients := &hyperpingClients{MCP: mcpClient}
+		clients := &hyperpingClients{MCP: mcpClient, MCPTools: transport}
 
 		req := datasource.ConfigureRequest{
 			ProviderData: clients,

@@ -586,6 +586,8 @@ func TestMapTFToSettings_WithValues(t *testing.T) {
 		"email":   types.BoolValue(true),
 		"slack":   types.BoolValue(false),
 		"teams":   types.BoolValue(true),
+		"rss":     types.BoolNull(),
+		"webhook": types.BoolNull(),
 		"sms":     types.BoolValue(false),
 	})
 
@@ -609,6 +611,8 @@ func TestMapTFToSettings_WithValues(t *testing.T) {
 		"theme":                    types.StringValue("light"),
 		"font":                     types.StringValue("inter"),
 		"accent_color":             types.StringValue("#3B82F6"),
+		"calendar":                 types.BoolNull(),
+		"mcp_enabled":              types.BoolNull(),
 		"auto_refresh":             types.BoolValue(true),
 		"banner_header":            types.BoolValue(false),
 		"logo":                     types.StringNull(),
@@ -664,6 +668,8 @@ func TestMapTFToSections_WithValues(t *testing.T) {
 		}),
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(true),
 		"show_response_times": types.BoolValue(true),
 		"description":         types.MapNull(types.StringType),
@@ -715,6 +721,8 @@ func TestMapTFToServices_WithValues(t *testing.T) {
 		}),
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(true),
 		"show_response_times": types.BoolValue(false),
 		"description":         types.MapNull(types.StringType),
@@ -729,6 +737,7 @@ func TestMapTFToServices_WithValues(t *testing.T) {
 		}),
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
 		"show_uptime":         types.BoolValue(false),
 		"show_response_times": types.BoolValue(false),
 		"description":         types.MapNull(types.StringType),
@@ -743,6 +752,8 @@ func TestMapTFToServices_WithValues(t *testing.T) {
 		}),
 		"is_group":            types.BoolValue(true),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(false),
 		"show_response_times": types.BoolValue(true),
 		"description":         types.MapNull(types.StringType),
@@ -1175,6 +1186,8 @@ func TestMapTFToServices_NonGroupWithoutUUID(t *testing.T) {
 		"name":                types.MapNull(types.StringType),
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolNull(),
 		"show_response_times": types.BoolNull(),
 		"description":         types.MapNull(types.StringType),
@@ -1203,6 +1216,8 @@ func TestMapTFToServices_GroupWithEmptyServices(t *testing.T) {
 		"name":                types.MapNull(types.StringType),
 		"is_group":            types.BoolValue(true),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolNull(),
 		"show_response_times": types.BoolNull(),
 		"description":         types.MapNull(types.StringType),
@@ -1339,7 +1354,7 @@ func TestIsAllowedBaseURL_PortVariants(t *testing.T) {
 
 func TestServiceAttrTypes_Count(t *testing.T) {
 	attrs := ServiceAttrTypes()
-	expectedKeys := []string{"id", "uuid", "name", "is_group", "type", "show_uptime", "show_response_times", "description", "services"}
+	expectedKeys := []string{"id", "uuid", "name", "is_group", "type", "hide_when_up", "show_when_all_up", "show_uptime", "show_response_times", "description", "services"}
 
 	if len(attrs) != len(expectedKeys) {
 		t.Errorf("expected %d keys, got %d: %v", len(expectedKeys), len(attrs), keysOf(attrs))
@@ -1598,6 +1613,8 @@ func TestMapTFToService_Description(t *testing.T) {
 			}),
 			"is_group":            types.BoolValue(false),
 			"type":                types.StringNull(),
+			"hide_when_up":        types.BoolNull(),
+			"show_when_all_up":    types.BoolNull(),
 			"show_uptime":         types.BoolNull(),
 			"show_response_times": types.BoolNull(),
 			"description": types.MapValueMust(types.StringType, map[string]attr.Value{
@@ -1623,6 +1640,8 @@ func TestMapTFToService_Description(t *testing.T) {
 			"name":                types.MapNull(types.StringType),
 			"is_group":            types.BoolValue(false),
 			"type":                types.StringNull(),
+			"hide_when_up":        types.BoolNull(),
+			"show_when_all_up":    types.BoolNull(),
 			"show_uptime":         types.BoolNull(),
 			"show_response_times": types.BoolNull(),
 			"description": types.MapValueMust(types.StringType, map[string]attr.Value{
@@ -1648,6 +1667,8 @@ func TestMapTFToService_Description(t *testing.T) {
 			"name":                types.MapNull(types.StringType),
 			"is_group":            types.BoolValue(false),
 			"type":                types.StringNull(),
+			"hide_when_up":        types.BoolNull(),
+			"show_when_all_up":    types.BoolNull(),
 			"show_uptime":         types.BoolNull(),
 			"show_response_times": types.BoolNull(),
 			"description":         types.MapNull(types.StringType),
@@ -1673,6 +1694,7 @@ func TestMapTFToNestedServices_Description(t *testing.T) {
 			"name":                types.MapNull(types.StringType),
 			"is_group":            types.BoolValue(false),
 			"type":                types.StringNull(),
+			"hide_when_up":        types.BoolNull(),
 			"show_uptime":         types.BoolValue(false),
 			"show_response_times": types.BoolValue(false),
 			"description": types.MapValueMust(types.StringType, map[string]attr.Value{
@@ -1701,6 +1723,7 @@ func TestMapTFToNestedServices_Description(t *testing.T) {
 			"name":                types.MapNull(types.StringType),
 			"is_group":            types.BoolValue(false),
 			"type":                types.StringNull(),
+			"hide_when_up":        types.BoolNull(),
 			"show_uptime":         types.BoolValue(false),
 			"show_response_times": types.BoolValue(false),
 			"description":         types.MapNull(types.StringType),
@@ -1733,6 +1756,7 @@ func TestMapTFToSections_LocalizedNamesAtEveryLevel(t *testing.T) {
 		"name":                enDe("Example", "Beispiel"),
 		"is_group":            types.BoolNull(),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
 		"show_uptime":         types.BoolValue(true),
 		"show_response_times": types.BoolNull(),
 		"description":         types.MapNull(types.StringType),
@@ -1743,6 +1767,8 @@ func TestMapTFToSections_LocalizedNamesAtEveryLevel(t *testing.T) {
 		"name":                enDe("APIs", "Schnittstellen"),
 		"is_group":            types.BoolValue(true),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolNull(),
 		"show_response_times": types.BoolNull(),
 		"description":         types.MapNull(types.StringType),
@@ -1754,6 +1780,8 @@ func TestMapTFToSections_LocalizedNamesAtEveryLevel(t *testing.T) {
 		"name":                enDe("Website", "Webseite"),
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(true),
 		"show_response_times": types.BoolValue(true),
 		"description":         enDe("Public site", "Öffentliche Seite"),

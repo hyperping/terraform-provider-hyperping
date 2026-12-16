@@ -13,15 +13,31 @@ This provider was created by [Develeap](https://develeap.com) as [`develeap/terr
 ## Features
 
 **Resources:**
-- `hyperping_monitor` - HTTP/HTTPS uptime monitors with multi-region checks
+- `hyperping_component` - Custom status page components
+- `hyperping_server_tags` and `hyperping_server_metric_rule` - Server labels and CPU, memory or disk alerts
+- `hyperping_server_install_token` - Revocable enrollment credentials
+- `hyperping_log_source` and `hyperping_log_rule` - Ingestion and alert rules on projects with Logs
+- `hyperping_incident_update` - Individual timeline messages
+- `hyperping_statuspage_sso_connection` - OpenID Connect for private pages
+- `hyperping_monitor_group` - Monitor groups and display order
+- `hyperping_monitor` - HTTP/HTTPS uptime monitors with multi-region checks, and Playwright browser checks
 - `hyperping_incident` - Incident management with status updates
 - `hyperping_maintenance` - Scheduled maintenance windows
 - `hyperping_statuspage` - Public status pages with customization
 - `hyperping_statuspage_subscriber` - Status page notifications (email, SMS, Teams)
 - `hyperping_healthcheck` - Cron job monitoring
 - `hyperping_outage` - Outage tracking and management
+- `hyperping_escalation_policy` - Who is alerted, in which order
+- `hyperping_schedule` - On-call schedules (rotations, hours, date overrides)
+- `hyperping_team_member` - Invite members by email and manage their role
+- `hyperping_integration` - Alert integrations (webhook, Discord, Teams, Google Chat, Telegram, PagerDuty, Opsgenie, JSM)
+- `hyperping_project_settings` - The project's settings (name, incident prefix, alert grouping, monitor defaults, hours)
 
 **Data Sources:**
+- `hyperping_maintenance_occurrences` - Calendar windows for `for_each`
+- `hyperping_server` and `hyperping_servers` - Monitored servers via MCP
+- `hyperping_monitoring_locations` - Built-in region metadata or active regions with `live = true`
+- `hyperping_monitor_group` and `hyperping_monitor_groups` - Find or list monitor groups
 - `hyperping_monitors` - List/filter all monitors
 - `hyperping_statuspages` - List/search status pages with pagination
 - `hyperping_statuspage` - Single status page details
@@ -29,9 +45,13 @@ This provider was created by [Develeap](https://develeap.com) as [`develeap/terr
 - `hyperping_monitor_report` - Uptime/SLA reports
 - `hyperping_escalation_policies` - List all escalation policies (MCP)
 - `hyperping_escalation_policy` - Single escalation policy lookup (MCP)
-- `hyperping_on_call_schedules` - List all on-call schedules (MCP)
-- `hyperping_on_call_schedule` - Single on-call schedule lookup (MCP)
+- `hyperping_on_call_schedules` - List all schedules with current coverage (REST and MCP)
+- `hyperping_on_call_schedule` - Schedule and active rotations (REST and MCP)
 - `hyperping_integrations` - List all integrations (MCP)
+- `hyperping_integration` - One integration of any type, Slack and other dashboard-connected ones included
+- `hyperping_team_members` - Project members and their UUIDs (MCP)
+
+The [upgrade guide](docs/guides/project-management-upgrade.md) covers the changes to manual outages and credential handling in version 3.0.
 
 ## Quick Start
 
@@ -40,7 +60,7 @@ terraform {
   required_providers {
     hyperping = {
       source  = "hyperping/hyperping"
-      version = "~> 2.1"
+      version = "~> 3.0"
     }
   }
 }
@@ -62,15 +82,20 @@ resource "hyperping_monitor" "api" {
 
 # Create a status page
 resource "hyperping_statuspage" "public" {
-  name      = "Service Status"
-  subdomain = "status"  # status.hyperping.app
-  theme     = "dark"
-
+  name             = "Service Status"
+  hosted_subdomain = "status"
+  settings = {
+    name             = "Service Status"
+    languages        = ["en"]
+    default_language = "en"
+    theme            = "dark"
+  }
   sections = [{
     name     = { en = "API Services" }
     is_split = true
     services = [{
-      monitor_uuid        = hyperping_monitor.api.id
+      uuid                = hyperping_monitor.api.id
+      name                = { en = "API" }
       show_uptime         = true
       show_response_times = true
     }]
@@ -87,15 +112,15 @@ resource "hyperping_statuspage_subscriber" "team" {
 # Schedule maintenance
 resource "hyperping_maintenance" "upgrade" {
   name       = "Database Upgrade"
-  start_date = "2026-02-15T02:00:00Z"
-  end_date   = "2026-02-15T04:00:00Z"
+  start_date = "2030-02-15T02:00:00.000Z"
+  end_date   = "2030-02-15T04:00:00.000Z"
   monitors   = [hyperping_monitor.api.id]
 }
 ```
 
 ## Migrating from develeap/hyperping
 
-Resources and attributes are unchanged, only the provider address moves from `develeap/hyperping` to `hyperping/hyperping`. No resource is recreated. A state written by `develeap/hyperping` 2.0.x is supported as is.
+Move to `hyperping/hyperping` 2.x first. Keep version 2.x during the address change, verify the plan, then follow the [version 3 upgrade guide](docs/guides/project-management-upgrade.md).
 
 1. Update the provider source in every module that declares it:
 

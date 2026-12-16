@@ -21,8 +21,8 @@ data "hyperping_healthcheck" "backup_job" {
 # Use the data to configure alerts
 output "backup_status" {
   value = {
-    name     = data.hyperping_healthcheck.backup_job.name
-    is_down  = data.hyperping_healthcheck.backup_job.is_down
+    name      = data.hyperping_healthcheck.backup_job.name
+    is_down   = data.hyperping_healthcheck.backup_job.is_down
     is_paused = data.hyperping_healthcheck.backup_job.is_paused
     last_ping = data.hyperping_healthcheck.backup_job.last_ping
   }
@@ -34,23 +34,23 @@ output "backup_status" {
 
 ### Required
 
-- `id` (String) The unique identifier (UUID) of the healthcheck to look up.
+- `id` (String, Sensitive) The unique identifier (UUID) of the healthcheck to look up.
 
 ### Read-Only
 
 - `created_at` (String) Creation timestamp in ISO 8601 format.
 - `cron` (String) Cron expression defining the schedule.
 - `escalation_policy` (String) UUID of the escalation policy linked to this healthcheck.
-- `grace_period` (Number) Calculated grace period in seconds.
+- `grace_period` (Number) Calculated grace period in minutes.
 - `grace_period_type` (String) Unit for grace_period_value (seconds, minutes, hours, days).
 - `grace_period_value` (Number) Numeric value for the grace period buffer.
 - `is_down` (Boolean) Whether the healthcheck is currently in a failure state.
 - `is_paused` (Boolean) Whether the healthcheck is paused.
 - `last_ping` (String) Timestamp of the last ping received in ISO 8601 format.
 - `name` (String) The name of the healthcheck.
-- `period` (Number) Calculated period in seconds.
+- `period` (Number) Calculated period in minutes.
 - `period_type` (String) Unit for period_value (seconds, minutes, hours, days).
 - `period_value` (Number) Numeric value for the expected interval.
-- `ping_url` (String) The auto-generated ping URL for this healthcheck.
+- `ping_url` (String, Sensitive) The auto-generated ping URL for this healthcheck.
 - `public_id` (String) Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.
 - `timezone` (String) Timezone for the cron expression.

@@ -15,14 +15,16 @@ Manages an update to a Hyperping incident. Use this to add status updates to an 
 ```terraform
 # Add an update to an existing incident
 resource "hyperping_incident_update" "investigating" {
-  incident_id = hyperping_incident.outage.id
-  type        = "investigating"
-  text        = "We are investigating the issue affecting our API services."
+  incident_id        = "inci_outage"
+  type               = "investigating"
+  notify_subscribers = false
+  delete_on_destroy  = false
+  text               = "We are investigating the issue affecting our API services."
 }
 
 # Follow-up update
 resource "hyperping_incident_update" "identified" {
-  incident_id = hyperping_incident.outage.id
+  incident_id = "inci_outage"
   type        = "identified"
   text        = "The root cause has been identified. A fix is being deployed."
 
@@ -42,6 +44,9 @@ resource "hyperping_incident_update" "identified" {
 ### Optional
 
 - `date` (String) The date of the update in ISO 8601 format. If not provided, the current time is used.
+- `delete_on_destroy` (Boolean) Also delete the message from Hyperping on destroy. Default false preserves the incident timeline.
+- `notify_subscribers` (Boolean) Notify subscribers on creation (API default true). Edits never notify.
+- `text_translations` (Map of String) Translations of text by two-letter language code. Keep English in text. Omit to preserve existing translations, or set {} to remove them.
 
 ### Read-Only
 

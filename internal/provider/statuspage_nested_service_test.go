@@ -82,12 +82,12 @@ func TestServiceIDToString(t *testing.T) {
 // TestNestedServiceAttrTypes
 // =============================================================================
 
-// TestNestedServiceAttrTypes verifies the returned map has exactly 8 keys
+// TestNestedServiceAttrTypes verifies the returned map has exactly 9 keys
 // and does NOT include "services" (unlike ServiceAttrTypes).
 func TestNestedServiceAttrTypes(t *testing.T) {
 	attrs := NestedServiceAttrTypes()
 
-	expectedKeys := []string{"id", "uuid", "name", "is_group", "type", "show_uptime", "show_response_times", "description"}
+	expectedKeys := []string{"id", "uuid", "name", "is_group", "type", "hide_when_up", "show_uptime", "show_response_times", "description"}
 
 	if len(attrs) != len(expectedKeys) {
 		t.Errorf("expected %d keys, got %d: %v", len(expectedKeys), len(attrs), keysOf(attrs))
@@ -586,6 +586,7 @@ func buildNestedServiceObj(t *testing.T, uuid string, name map[string]string) ty
 		"name":                nameMap,
 		"is_group":            types.BoolValue(false),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
 		"show_uptime":         types.BoolValue(false),
 		"show_response_times": types.BoolValue(false),
 		"description":         types.MapNull(types.StringType),
@@ -627,6 +628,8 @@ func buildTopLevelServiceObj(
 		"name":                nameMap,
 		"is_group":            types.BoolValue(isGroup),
 		"type":                types.StringNull(),
+		"hide_when_up":        types.BoolNull(),
+		"show_when_all_up":    types.BoolNull(),
 		"show_uptime":         types.BoolValue(false),
 		"show_response_times": types.BoolValue(false),
 		"description":         types.MapNull(types.StringType),

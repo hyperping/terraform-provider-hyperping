@@ -9,6 +9,8 @@ import "github.com/hashicorp/terraform-plugin-framework/types"
 
 // MonitorFilterModel represents monitor filter criteria.
 type MonitorFilterModel struct {
+	GroupID     types.Int64  `tfsdk:"group_id"`
+	ExternalID  types.String `tfsdk:"external_id"`
 	NameRegex   types.String `tfsdk:"name_regex"`
 	Protocol    types.String `tfsdk:"protocol"`
 	Paused      types.Bool   `tfsdk:"paused"`

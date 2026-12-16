@@ -558,7 +558,7 @@ resource "hyperping_statuspage" "test" {
 
   settings = {
     name             = "Language Font Status"
-    languages        = ["en", "pl", "fr"]
+    languages        = distinct(["` + defaultLang + `", "en", "pl", "fr"])
     default_language = "` + defaultLang + `"
     font             = "` + font + `"
   }

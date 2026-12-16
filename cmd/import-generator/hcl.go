@@ -34,14 +34,59 @@ func buildOptionalIntField(name string, value, skipValue int) string {
 func (g *Generator) generateMonitorHCL(sb *strings.Builder, m hyperping.Monitor) {
 	name := g.terraformName(m.Name)
 
+	if len(m.RequestHeaders) > 0 {
+		fmt.Fprintf(sb, "variable \"headers_%s\" {\n  type = map(string)\n  sensitive = true\n}\n\n", name)
+	}
+	if m.Protocol == "browser" && m.Script == nil {
+		fmt.Fprintf(sb, "variable \"script_%s\" {\n  type = string\n}\n\n", name)
+	}
 	// name is sanitized to identifier-safe characters by terraformName; safe for %q.
 	fmt.Fprintf(sb, "resource \"hyperping_monitor\" %q {\n", name)
 	fmt.Fprintf(sb, "  name     = %s\n", migrate.QuoteHCL(m.Name))
-	fmt.Fprintf(sb, "  url      = %s\n", migrate.QuoteHCL(m.URL))
+	if m.URL != "" {
+		fmt.Fprintf(sb, "  url      = %s\n", migrate.QuoteHCL(m.URL))
+	}
+	if m.Protocol == "browser" {
+		if m.Script != nil {
+			fmt.Fprintf(sb, "  script = %s\n", migrate.QuoteHCL(*m.Script))
+		} else {
+			fmt.Fprintf(sb, "  script = var.script_%s\n", name)
+		}
+	}
+	if m.ExternalID != nil {
+		sb.WriteString(buildOptionalStringField("external_id", *m.ExternalID, ""))
+	}
+	if m.GroupID != nil {
+		fmt.Fprintf(sb, "  group_id = %d\n", *m.GroupID)
+	}
+	if m.SortOrder != nil {
+		fmt.Fprintf(sb, "  sort_order = %d\n", *m.SortOrder)
+	}
+	if m.DoubleCheck != nil {
+		fmt.Fprintf(sb, "  double_check = %t\n", *m.DoubleCheck)
+	}
+	if m.RepeatEvery != nil {
+		fmt.Fprintf(sb, "  repeat_every = %d\n", *m.RepeatEvery)
+	}
+	if m.DefaultSeverity != nil && *m.DefaultSeverity != "" {
+		fmt.Fprintf(sb, "  default_severity = %s\n", migrate.QuoteHCL(*m.DefaultSeverity))
+	}
+	if m.VerifySSL != nil {
+		fmt.Fprintf(sb, "  verify_ssl = %t\n", *m.VerifySSL)
+	}
+	if m.ShowURL != nil {
+		fmt.Fprintf(sb, "  show_url = %t\n", *m.ShowURL)
+	}
+	if m.Timeout != nil && *m.Timeout > 0 {
+		fmt.Fprintf(sb, "  timeout = %d\n", *m.Timeout)
+	}
+
 	fmt.Fprintf(sb, "  protocol = %s\n", migrate.QuoteHCL(m.Protocol))
 
 	sb.WriteString(buildOptionalStringField("http_method", m.HTTPMethod, "GET"))
-	sb.WriteString(buildOptionalIntField("check_frequency", m.CheckFrequency, 60))
+	if m.CheckFrequency > 0 {
+		sb.WriteString(buildOptionalIntField("check_frequency", m.CheckFrequency, 60))
+	}
 
 	if len(m.Regions) > 0 {
 		fmt.Fprintf(sb, "  regions = %s\n", formatStringList(m.Regions))
@@ -51,11 +96,11 @@ func (g *Generator) generateMonitorHCL(sb *strings.Builder, m hyperping.Monitor)
 		fmt.Fprintf(sb, "  port = %d\n", *m.Port)
 	}
 
-	if !m.FollowRedirects {
+	if !m.FollowRedirects && m.Protocol == "http" {
 		sb.WriteString("  follow_redirects = false\n")
 	}
 
-	if m.ExpectedStatusCode.String() != "" && m.ExpectedStatusCode.String() != "200" {
+	if m.Protocol == "http" && m.ExpectedStatusCode.String() != "" && m.ExpectedStatusCode.String() != "200" {
 		fmt.Fprintf(sb, "  expected_status_code = %s\n", migrate.QuoteHCL(m.ExpectedStatusCode.String()))
 	}
 
@@ -78,7 +123,7 @@ func (g *Generator) generateMonitorHCL(sb *strings.Builder, m hyperping.Monitor)
 		for _, h := range m.RequestHeaders {
 			sb.WriteString("    {\n")
 			fmt.Fprintf(sb, "      name  = %s\n", migrate.QuoteHCL(h.Name))
-			fmt.Fprintf(sb, "      value = %s\n", migrate.QuoteHCL(h.Value))
+			fmt.Fprintf(sb, "      value = var.headers_%s[%s]\n", name, migrate.QuoteHCL(h.Name))
 			sb.WriteString("    },\n")
 		}
 		sb.WriteString("  ]\n")
@@ -105,10 +150,11 @@ func (g *Generator) generateHealthcheckHCL(sb *strings.Builder, h hyperping.Heal
 		fmt.Fprintf(sb, "  period_type = %s\n", migrate.QuoteHCL(h.PeriodType))
 	}
 
-	if h.GracePeriod > 0 {
-		fmt.Fprintf(sb, "  grace_period = %d\n", h.GracePeriod)
+	value, unit := h.GracePeriodValue, h.GracePeriodType
+	if unit == "" {
+		value, unit = h.GracePeriod, "minutes"
 	}
-
+	fmt.Fprintf(sb, "  grace_period_value = %d\n  grace_period_type = %s\n", value, migrate.QuoteHCL(unit))
 	if h.IsPaused {
 		sb.WriteString("  is_paused = true\n")
 	}
@@ -121,7 +167,7 @@ func (g *Generator) generateStatusPageHCL(sb *strings.Builder, sp hyperping.Stat
 
 	fmt.Fprintf(sb, "resource \"hyperping_statuspage\" %q {\n", name)
 	fmt.Fprintf(sb, "  name             = %s\n", migrate.QuoteHCL(sp.Name))
-	fmt.Fprintf(sb, "  hosted_subdomain = %s\n", migrate.QuoteHCL(sp.HostedSubdomain))
+	fmt.Fprintf(sb, "  hosted_subdomain = %s\n", migrate.QuoteHCL(strings.TrimSuffix(sp.HostedSubdomain, ".hyperping.app")))
 
 	if sp.Hostname != nil && *sp.Hostname != "" {
 		fmt.Fprintf(sb, "  hostname = %s\n", migrate.QuoteHCL(*sp.Hostname))
@@ -163,6 +209,8 @@ func (g *Generator) generateIncidentHCL(sb *strings.Builder, i hyperping.Inciden
 
 	if len(i.StatusPages) > 0 {
 		fmt.Fprintf(sb, "  status_pages = %s\n", formatStringList(i.StatusPages))
+	} else {
+		sb.WriteString("  status_pages = []\n")
 	}
 
 	if len(i.AffectedComponents) > 0 {
@@ -181,8 +229,10 @@ func (g *Generator) generateMaintenanceHCL(sb *strings.Builder, m hyperping.Main
 	name := g.terraformName(titleText)
 
 	fmt.Fprintf(sb, "resource \"hyperping_maintenance\" %q {\n", name)
-	fmt.Fprintf(sb, "  title = %s\n", migrate.QuoteHCL(titleText))
+	fmt.Fprintf(sb, "  name = %s\n  monitors = %s\n", migrate.QuoteHCL(m.Name), formatStringList(m.Monitors))
+	sb.WriteString(buildOptionalStringField("title", m.Title.En, ""))
 
+	sb.WriteString(buildOptionalStringField("timezone", m.Timezone, ""))
 	sb.WriteString(buildOptionalStringField("text", m.Text.En, ""))
 
 	if m.StartDate != nil {
@@ -200,17 +250,13 @@ func (g *Generator) generateMaintenanceHCL(sb *strings.Builder, m hyperping.Main
 }
 
 func (g *Generator) generateOutageHCL(sb *strings.Builder, o hyperping.Outage) {
-	name := g.terraformName(o.Monitor.Name)
+	name := g.terraformName(outageName(o))
 
 	fmt.Fprintf(sb, "resource \"hyperping_outage\" %q {\n", name)
-	fmt.Fprintf(sb, "  monitor_uuid = %s\n", migrate.QuoteHCL(o.Monitor.UUID))
-
-	if o.Description != "" {
-		// Emitted as a comment so any embedded newline is sanitized via EscapeHCL.
-		fmt.Fprintf(sb, "  # description = %s\n", migrate.QuoteHCL(o.Description))
+	fmt.Fprintf(sb, "  description = %s\n", migrate.QuoteHCL(o.Description))
+	if o.Severity != "" {
+		sb.WriteString(buildOptionalStringField("severity", o.Severity, ""))
 	}
-
-	// Note: Most outage fields are read-only/computed
 	sb.WriteString("  # Note: Outages are mostly read-only. Review fields after import.\n")
 
 	sb.WriteString("}\n")

@@ -381,12 +381,14 @@ func TestMapTFListToRequestHeaders_ValidHeaders(t *testing.T) {
 	var diags diag.Diagnostics
 
 	header1, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("X-Custom-Header"),
-		"value": types.StringValue("custom-value"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("X-Custom-Header"),
+		"value":  types.StringValue("custom-value"),
 	})
 	header2, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("Accept"),
-		"value": types.StringValue("application/json"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("Accept"),
+		"value":  types.StringValue("application/json"),
 	})
 
 	headerList, _ := types.ListValue(types.ObjectType{AttrTypes: RequestHeaderAttrTypes()}, []attr.Value{header1, header2})
@@ -413,8 +415,9 @@ func TestMapTFListToRequestHeaders_NullNameValue(t *testing.T) {
 
 	// Header with null name and value should be skipped
 	headerWithNulls, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringNull(),
-		"value": types.StringNull(),
+		"secret": types.BoolNull(),
+		"name":   types.StringNull(),
+		"value":  types.StringNull(),
 	})
 
 	headerList, _ := types.ListValue(types.ObjectType{AttrTypes: RequestHeaderAttrTypes()}, []attr.Value{headerWithNulls})

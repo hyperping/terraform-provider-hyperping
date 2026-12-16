@@ -43,8 +43,9 @@ output "subscriber_breakdown" {
 
 # Reference existing status page
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 # Find specific subscriber by value

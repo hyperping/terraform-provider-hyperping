@@ -9,13 +9,14 @@ output "status_page_url" {
 }
 
 output "status_page_theme" {
-  value = data.hyperping_statuspage.existing.theme
+  value = data.hyperping_statuspage.existing.settings.theme
 }
 
 # Read a status page created by another resource
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 data "hyperping_statuspage" "prod" {
@@ -43,5 +44,5 @@ output "first_section_name" {
 
 # Access subscription settings
 output "email_subscriptions_enabled" {
-  value = data.hyperping_statuspage.existing.subscribe.email
+  value = data.hyperping_statuspage.existing.settings.subscribe.email
 }

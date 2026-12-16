@@ -6,7 +6,7 @@ terraform {
   required_providers {
     hyperping = {
       source  = "hyperping/hyperping"
-      version = "~> 2.1"
+      version = "~> 3.0"
     }
   }
 }

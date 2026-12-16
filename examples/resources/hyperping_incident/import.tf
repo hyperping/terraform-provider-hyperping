@@ -18,9 +18,9 @@ resource "hyperping_incident" "api_degradation" {
 # or when seeding a new Terraform workspace from an existing account.
 locals {
   incident_ids = {
-    api_degradation   = "inc_aaa111bbb222"
-    database_latency  = "inc_ccc333ddd444"
-    cdn_outage        = "inc_eee555fff666"
+    api_degradation  = "inc_aaa111bbb222"
+    database_latency = "inc_ccc333ddd444"
+    cdn_outage       = "inc_eee555fff666"
   }
 }
 

@@ -43,6 +43,9 @@ type hyperpingClients struct {
 	REST    *hyperping.Client
 	MCP     *hyperping.MCPClient
 	RESTAPI hyperping.HyperpingAPI
+	// MCPTools calls MCP tools directly, for results hyperping-go does not
+	// decode (escalation policies and integrations, #21).
+	MCPTools hyperping.MCPTransport
 }
 
 // Metadata returns the provider type name.
@@ -156,12 +159,7 @@ func (p *HyperpingProvider) Configure(ctx context.Context, req provider.Configur
 	// Configure-time masking alone.
 
 	// Create REST client
-	restClient := hyperping.NewClient(
-		apiKey,
-		hyperping.WithBaseURL(baseURL),
-		hyperping.WithLogger(NewTFLogAdapter()),
-		hyperping.WithVersion(p.version),
-	)
+	restClient := newRESTClient(apiKey, baseURL, p.version, hyperping.WithLogger(NewTFLogAdapter()))
 
 	// Create MCP client
 	mcpTransport, err := hyperping.NewMcpTransport(apiKey, mcpURL)
@@ -175,9 +173,10 @@ func (p *HyperpingProvider) Configure(ctx context.Context, req provider.Configur
 	mcpClient := hyperping.NewMCPClient(mcpTransport)
 
 	clients := &hyperpingClients{
-		REST:    restClient,
-		MCP:     mcpClient,
-		RESTAPI: restClient,
+		REST:     restClient,
+		MCP:      mcpClient,
+		RESTAPI:  restClient,
+		MCPTools: mcpTransport,
 	}
 
 	// Make the clients available to data sources and resources
@@ -189,6 +188,13 @@ func (p *HyperpingProvider) Configure(ctx context.Context, req provider.Configur
 func (p *HyperpingProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewMonitorResource,
+		NewMonitorGroupResource,
+		NewComponentResource,
+		NewServerTagsResource,
+		NewServerMetricRuleResource,
+		NewServerInstallTokenResource,
+		NewLogSourceResource,
+		NewLogRuleResource,
 		NewIncidentResource,
 		NewIncidentUpdateResource,
 		NewMaintenanceResource,
@@ -197,6 +203,11 @@ func (p *HyperpingProvider) Resources(_ context.Context) []func() resource.Resou
 		NewStatusPageResource,
 		NewStatusPageSubscriberResource,
 		NewStatusPageSSOConnectionResource,
+		NewEscalationPolicyResource,
+		NewScheduleResource,
+		NewTeamMemberResource,
+		NewIntegrationResource,
+		NewProjectSettingsResource,
 	}
 }
 
@@ -204,6 +215,9 @@ func (p *HyperpingProvider) Resources(_ context.Context) []func() resource.Resou
 func (p *HyperpingProvider) DataSources(_ context.Context) []func() datasource.DataSource {
 	return []func() datasource.DataSource{
 		NewMonitorDataSource,
+		NewMonitorGroupDataSource, NewMonitorGroupsDataSource,
+		NewServerDataSource, NewServersDataSource,
+		NewMaintenanceOccurrencesDataSource,
 		NewMonitorsDataSource,
 		NewIncidentDataSource,
 		NewIncidentsDataSource,
@@ -219,12 +233,14 @@ func (p *HyperpingProvider) DataSources(_ context.Context) []func() datasource.D
 		NewStatusPagesDataSource,
 		NewStatusPageSubscribersDataSource,
 		NewStatusPageSSOConnectionDataSource,
+		NewTeamMembersDataSource,
 		NewMonitoringLocationsDataSource,
 		NewEscalationPoliciesDataSource,
 		NewEscalationPolicyDataSource,
 		NewOnCallSchedulesDataSource,
 		NewOnCallScheduleDataSource,
 		NewIntegrationsDataSource,
+		NewIntegrationDataSource,
 	}
 }
 

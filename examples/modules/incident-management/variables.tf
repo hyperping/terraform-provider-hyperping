@@ -84,36 +84,12 @@ variable "maintenance_windows" {
 }
 
 variable "outage_definitions" {
-  description = "Map of manual outage configurations for monitors"
+  description = "Manual outages by name"
   type = map(object({
-    monitor_uuid = string
-    start_date   = string
-    end_date     = optional(string)
-    status_code  = number
-    description  = string
+    description            = string
+    escalation_policy_uuid = optional(string)
   }))
   default = {}
-
-  validation {
-    condition = alltrue([
-      for k, v in var.outage_definitions : v.status_code >= 100 && v.status_code <= 599
-    ])
-    error_message = "Status code must be a valid HTTP status code (100-599)."
-  }
-
-  validation {
-    condition = alltrue([
-      for k, v in var.outage_definitions : can(formatdate("RFC3339", v.start_date))
-    ])
-    error_message = "start_date must be a valid ISO 8601 datetime string."
-  }
-
-  validation {
-    condition = alltrue([
-      for k, v in var.outage_definitions : v.end_date == null || can(formatdate("RFC3339", v.end_date))
-    ])
-    error_message = "end_date must be a valid ISO 8601 datetime string or null."
-  }
 }
 
 variable "create_incidents" {

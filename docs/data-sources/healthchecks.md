@@ -53,7 +53,7 @@ output "healthcheck_ping_urls" {
 ### Read-Only
 
 - `healthchecks` (Attributes List) List of healthchecks. (see [below for nested schema](#nestedatt--healthchecks))
-- `ids` (List of String) List of healthcheck UUIDs. Convenient for `for_each` patterns.
+- `ids` (List of String, Sensitive) List of healthcheck UUIDs. Convenient for `for_each` patterns.
 - `total` (Number) Total number of healthchecks returned (after filtering).
 
 <a id="nestedatt--filter"></a>
@@ -73,17 +73,17 @@ Read-Only:
 - `created_at` (String) Creation timestamp in ISO 8601 format.
 - `cron` (String) Cron expression defining the schedule.
 - `escalation_policy` (String) UUID of the escalation policy linked to this healthcheck.
-- `grace_period` (Number) Calculated grace period in seconds.
+- `grace_period` (Number) Calculated grace period in minutes.
 - `grace_period_type` (String) Unit for grace_period_value.
 - `grace_period_value` (Number) Numeric value for the grace period buffer.
-- `id` (String) The unique identifier (UUID) of the healthcheck.
+- `id` (String, Sensitive) The unique identifier (UUID) of the healthcheck.
 - `is_down` (Boolean) Whether the healthcheck is currently in a failure state.
 - `is_paused` (Boolean) Whether the healthcheck is paused.
 - `last_ping` (String) Timestamp of the last ping received in ISO 8601 format.
 - `name` (String) The name of the healthcheck.
-- `period` (Number) Calculated period in seconds.
+- `period` (Number) Calculated period in minutes.
 - `period_type` (String) Unit for period_value.
 - `period_value` (Number) Numeric value for the expected interval.
-- `ping_url` (String) The auto-generated ping URL.
+- `ping_url` (String, Sensitive) The auto-generated ping URL.
 - `public_id` (String) Public id of the healthcheck (`hc_…`). Use it to show the healthcheck on a status page (`sections[].services[].uuid`). Unlike `id`, which is the secret token of the ping URL, it is safe to share.
 - `timezone` (String) Timezone for the cron expression.

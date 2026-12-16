@@ -16,11 +16,12 @@ Manages a Hyperping maintenance window for scheduled downtime.
 # Basic maintenance window
 resource "hyperping_maintenance" "example" {
   name       = "database-maintenance"
+  timezone   = "Europe/Paris"
   title      = "Database Maintenance"
   text       = "Routine database maintenance window"
   start_date = "2026-01-20T02:00:00.000Z"
   end_date   = "2026-01-20T04:00:00.000Z"
-  monitors   = [hyperping_monitor.database.id]
+  monitors   = ["mon_database"]
 }
 
 # Full maintenance window with all options
@@ -30,8 +31,8 @@ resource "hyperping_maintenance" "full" {
   text                 = "Upgrading cloud infrastructure for improved performance"
   start_date           = "2026-01-25T01:00:00.000Z"
   end_date             = "2026-01-25T05:00:00.000Z"
-  monitors             = [hyperping_monitor.api.id, hyperping_monitor.web.id]
-  status_pages         = [hyperping_status_page.main.id]
+  monitors             = ["mon_api", "mon_web"]
+  status_pages         = ["sp_example"]
   notification_option  = "scheduled"
   notification_minutes = 120
 }
@@ -43,7 +44,7 @@ resource "hyperping_maintenance" "urgent" {
   text                = "Addressing critical network issues"
   start_date          = "2026-01-15T00:00:00.000Z"
   end_date            = "2026-01-15T06:00:00.000Z"
-  monitors            = [hyperping_monitor.network.id]
+  monitors            = ["mon_network"]
   notification_option = "immediate"
 }
 
@@ -75,11 +76,15 @@ output "maintenance_name" {
 - `notification_option` (String) When to notify subscribers. Valid values: `none`, `scheduled`, `immediate`. Defaults to `none` (no notification).
 - `status_pages` (List of String) List of status page UUIDs to display this maintenance on.
 - `text` (String) The description text of the maintenance (English).
+- `text_translations` (Map of String) Translations of text by two-letter language code. Keep English in text. Omit to preserve existing translations, or set {} to remove them.
+- `timezone` (String) IANA time zone for this window. Defaults to the project time zone. Changing the zone replaces the window.
 - `title` (String) The public title of the maintenance window (English).
+- `title_translations` (Map of String) Translations of title by two-letter language code. Keep English in title. Omit to preserve existing translations, or set {} to remove them.
 
 ### Read-Only
 
 - `id` (String) The unique identifier (UUID) of the maintenance window.
+- `text_update_id` (Number) Message managed by text. Other messages are preserved.
 
 ## Import
 

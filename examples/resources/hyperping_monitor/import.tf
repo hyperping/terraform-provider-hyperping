@@ -22,10 +22,10 @@ resource "hyperping_monitor" "api" {
 # hyperping_monitors (see examples/data-sources/hyperping_monitors/).
 locals {
   monitor_ids = {
-    api_health  = "mon_aaabbbccc111"
-    web_home    = "mon_dddeeefff222"
-    db_primary  = "mon_ggghhh333444"
-    cdn_assets  = "mon_iiijjj555666"
+    api_health = "mon_aaabbbccc111"
+    web_home   = "mon_dddeeefff222"
+    db_primary = "mon_ggghhh333444"
+    cdn_assets = "mon_iiijjj555666"
   }
 }
 

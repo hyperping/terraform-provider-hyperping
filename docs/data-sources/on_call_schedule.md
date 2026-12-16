@@ -3,12 +3,12 @@
 page_title: "hyperping_on_call_schedule Data Source - hyperping"
 subcategory: ""
 description: |-
-  Fetches a single Hyperping on-call schedule by ID or name via MCP.
+  Fetches a single Hyperping on-call schedule by ID or name with configuration from REST and current coverage from MCP.
 ---
 
 # hyperping_on_call_schedule (Data Source)
 
-Fetches a single Hyperping on-call schedule by ID or name via MCP.
+Fetches a single Hyperping on-call schedule by ID or name with configuration from REST and current coverage from MCP.
 
 
 
@@ -22,8 +22,19 @@ Fetches a single Hyperping on-call schedule by ID or name via MCP.
 
 ### Read-Only
 
-- `current_oncall` (String) The name of the person currently on-call.
-- `next_oncall` (String) The name of the person next on-call.
-- `rotation_end` (String) End time of the current rotation.
-- `rotation_start` (String) Start time of the current rotation.
-- `team` (String) The team name this schedule belongs to.
+- `current_oncall` (String) Comma-separated names of active rotation members. Use on_call for individual entries.
+- `next_oncall` (String) Reserved for compatibility. Null because the API does not return this value.
+- `on_call` (Attributes List) Everyone currently on call, including simultaneous rotations. (see [below for nested schema](#nestedatt--on_call))
+- `rotation_end` (String) Reserved for compatibility. Null because the API does not return this value.
+- `rotation_start` (String) Reserved for compatibility. Null because the API does not return this value.
+- `team` (String) Reserved for compatibility. Null because the API does not return this value.
+- `timezone` (String) IANA time zone of the schedule.
+
+<a id="nestedatt--on_call"></a>
+### Nested Schema for `on_call`
+
+Read-Only:
+
+- `email` (String, Sensitive)
+- `name` (String)
+- `rotation` (String)

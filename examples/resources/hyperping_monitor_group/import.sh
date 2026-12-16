@@ -1,0 +1,1 @@
+terraform import hyperping_monitor_group.core 42

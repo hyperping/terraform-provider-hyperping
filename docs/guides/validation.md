@@ -68,7 +68,7 @@ The Hyperping provider includes 9 core validators and 3 conditional validators. 
 
 | Validator | Applied To | Valid Examples | Invalid Examples | Error Message |
 |-----------|-----------|----------------|------------------|---------------|
-| **URLFormat** | `monitor.url`<br>`statuspage.hostname`<br>`statuspage.settings.website` | `https://example.com`<br>`http://api.example.com/health`<br>`https://example.com:8080/path` | `example.com`<br>`ftp://example.com`<br>`//example.com` | Must be a valid HTTP or HTTPS URL |
+| **URLFormat** | `monitor.url` (`http` protocol)<br>`statuspage.hostname`<br>`statuspage.settings.website` | `https://example.com`<br>`http://api.example.com/health`<br>`https://example.com:8080/path` | `example.com`<br>`ftp://example.com`<br>`//example.com` | Must be a valid HTTP or HTTPS URL. A `port` or `icmp` monitor takes a hostname instead (`db.example.com`, or `https://db.example.com`) |
 | **StringLength** | `monitor.name`<br>`incident.title`<br>`maintenance.title`<br>`statuspage.name` | `"My Monitor"` (1-255 chars)<br>`"API"` (3 chars)<br>`"Production Database Monitor"` (28 chars) | `""` (empty string)<br>Strings over 255 characters | Must be between 1 and 255 characters |
 | **CronExpression** | `healthcheck.cron` | `0 0 * * *` (daily at midnight)<br>`*/15 * * * *` (every 15 min)<br>`30 2 * * 1-5` (weekdays at 2:30 AM) | `invalid`<br>`60 * * * *` (invalid minute)<br>`* * *` (too few fields) | Must be valid cron (minute hour day month weekday) |
 | **Timezone** | `healthcheck.timezone` | `America/New_York`<br>`Europe/London`<br>`Asia/Tokyo`<br>`UTC` | `EST`<br>`PST`<br>`GMT+5`<br>`Eastern` | Must be valid IANA timezone |

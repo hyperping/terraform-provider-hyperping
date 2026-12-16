@@ -115,7 +115,8 @@ func mapSettingsToTFWithFilter(settings hyperping.StatusPageSettings, configured
 		"email":   types.BoolValue(settings.Subscribe.Email),
 		"slack":   types.BoolValue(settings.Subscribe.Slack),
 		"teams":   types.BoolValue(settings.Subscribe.Teams),
-		"sms":     types.BoolValue(settings.Subscribe.SMS),
+		"rss":     boolPtrToTF(settings.Subscribe.RSS), "webhook": boolPtrToTF(settings.Subscribe.Webhook),
+		"sms": types.BoolValue(settings.Subscribe.SMS),
 	})
 	diags.Append(subDiags...)
 
@@ -166,14 +167,15 @@ func mapSettingsToTFWithFilter(settings hyperping.StatusPageSettings, configured
 	}
 
 	settingsObj, settingsDiags := types.ObjectValue(StatusPageSettingsAttrTypes(), map[string]attr.Value{
-		"name":                     types.StringValue(settings.Name),
-		"website":                  types.StringValue(settings.Website),
-		"description":              descriptionStr,
-		"languages":                languagesList,
-		"default_language":         types.StringValue(settings.DefaultLanguage),
-		"theme":                    types.StringValue(settings.Theme),
-		"font":                     types.StringValue(settings.Font),
-		"accent_color":             types.StringValue(settings.AccentColor),
+		"name":             types.StringValue(settings.Name),
+		"website":          types.StringValue(settings.Website),
+		"description":      descriptionStr,
+		"languages":        languagesList,
+		"default_language": types.StringValue(settings.DefaultLanguage),
+		"theme":            types.StringValue(settings.Theme),
+		"font":             types.StringValue(settings.Font),
+		"accent_color":     types.StringValue(settings.AccentColor),
+		"calendar":         boolPtrToTF(settings.Calendar), "mcp_enabled": boolPtrToTF(settings.MCPEnabled),
 		"auto_refresh":             types.BoolValue(settings.AutoRefresh),
 		"banner_header":            types.BoolValue(settings.BannerHeader),
 		"logo":                     logoValue,
@@ -222,6 +224,12 @@ func extractSubscribeSettings(obj types.Object, diags *diag.Diagnostics) *hyperp
 	_ = diags // reserved for future diagnostics
 	attrs := obj.Attributes()
 	subscribe := &hyperping.CreateStatusPageSubscribeSettings{}
+	if v, ok := attrs["rss"].(types.Bool); ok {
+		subscribe.RSS = tfBoolToPtr(v)
+	}
+	if v, ok := attrs["webhook"].(types.Bool); ok {
+		subscribe.Webhook = tfBoolToPtr(v)
+	}
 
 	if enabled, ok := attrs["enabled"].(types.Bool); ok && !enabled.IsNull() {
 		val := enabled.ValueBool()
@@ -384,11 +392,12 @@ func mapServiceToTFWithFilter(service hyperping.StatusPageService, configuredLan
 	descMap := mapStringMapToTF(filteredDesc, diags)
 
 	serviceObj, serviceDiags := types.ObjectValue(ServiceAttrTypes(), map[string]attr.Value{
-		"id":                  types.StringValue(serviceIDToString(service.ID)),
-		"uuid":                types.StringValue(service.UUID),
-		"name":                nameMap,
-		"is_group":            types.BoolValue(service.IsGroup),
-		"type":                stringOrNull(service.Type),
+		"id":           types.StringValue(serviceIDToString(service.ID)),
+		"uuid":         types.StringValue(service.UUID),
+		"name":         nameMap,
+		"is_group":     types.BoolValue(service.IsGroup),
+		"type":         stringOrNull(service.Type),
+		"hide_when_up": boolPtrToTF(service.HideWhenUp), "show_when_all_up": boolPtrToTF(service.ShowWhenAllUp),
 		"show_uptime":         types.BoolValue(service.ShowUptime),
 		"show_response_times": types.BoolValue(service.ShowResponseTimes),
 		"description":         descMap,
@@ -419,6 +428,7 @@ func mapNestedServicesToTF(services []hyperping.StatusPageService, configuredLan
 			"name":                nameMap,
 			"is_group":            types.BoolValue(svc.IsGroup),
 			"type":                stringOrNull(svc.Type),
+			"hide_when_up":        boolPtrToTF(svc.HideWhenUp),
 			"show_uptime":         types.BoolValue(svc.ShowUptime),
 			"show_response_times": types.BoolValue(svc.ShowResponseTimes),
 			"description":         descMap,
@@ -555,6 +565,9 @@ func mapTFToService(elem attr.Value, diags *diag.Diagnostics) hyperping.CreateSt
 	}
 
 	// Extract show_uptime
+	if v, ok := attrs["hide_when_up"].(types.Bool); ok {
+		service.HideWhenUp = tfBoolToPtr(v)
+	}
 	if showUptime, ok := attrs["show_uptime"].(types.Bool); ok && !showUptime.IsNull() {
 		val := showUptime.ValueBool()
 		service.ShowUptime = &val
@@ -619,6 +632,9 @@ func mapTFToNestedServices(list types.List, diags *diag.Diagnostics) []hyperping
 
 		// Each child of a group has its own uptime bars and response times:
 		// send them when known (an unknown value is left to the API default).
+		if v, ok := attrs["hide_when_up"].(types.Bool); ok {
+			svc.HideWhenUp = tfBoolToPtr(v)
+		}
 		if showUptime, ok := attrs["show_uptime"].(types.Bool); ok {
 			svc.ShowUptime = tfBoolToPtr(showUptime)
 		}

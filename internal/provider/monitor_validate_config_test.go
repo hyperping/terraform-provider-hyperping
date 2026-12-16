@@ -138,8 +138,9 @@ func (b *monitorConfigBuilder) buildConfigValue(s schema.Schema) tftypes.Value {
 		headerVals := make([]tftypes.Value, 0, len(b.requestHeaders))
 		for _, h := range b.requestHeaders {
 			headerVals = append(headerVals, tftypes.NewValue(headerObjType, map[string]tftypes.Value{
-				"name":  tftypes.NewValue(tftypes.String, h["name"]),
-				"value": tftypes.NewValue(tftypes.String, h["value"]),
+				"name":   tftypes.NewValue(tftypes.String, h["name"]),
+				"value":  tftypes.NewValue(tftypes.String, h["value"]),
+				"secret": tftypes.NewValue(tftypes.Bool, nil),
 			}))
 		}
 		vals["request_headers"] = tftypes.NewValue(attrTypes["request_headers"], headerVals)
@@ -753,10 +754,10 @@ func TestValidateConfig_URLValidation(t *testing.T) {
 			wantError: false,
 		},
 		{
-			name:      "icmp invalid bare domain",
+			name:      "icmp valid bare hostname (#16)",
 			protocol:  "icmp",
 			url:       "example.com",
-			wantError: true,
+			wantError: false,
 		},
 		{
 			name:      "port valid https URL",
@@ -765,10 +766,10 @@ func TestValidateConfig_URLValidation(t *testing.T) {
 			wantError: false,
 		},
 		{
-			name:      "port invalid bare domain",
+			name:      "port valid bare hostname (#16)",
 			protocol:  "port",
 			url:       "example.com",
-			wantError: true,
+			wantError: false,
 		},
 		{
 			name:      "dns bare domain allowed (no URL validation)",
@@ -1025,10 +1026,11 @@ func TestValidateConfig_NullURL(t *testing.T) {
 	resp := &resource.ValidateConfigResponse{}
 	r.ValidateConfig(ctx, req, resp)
 
-	// With null URL and HTTP protocol, validateURLIsHTTP should skip (null guard).
-	// But validateHTTPProtocol and validateDNSFieldsNotSet should still run without error.
-	if resp.Diagnostics.HasError() {
-		t.Errorf("expected no URL validation error for null URL, got: %v", resp.Diagnostics)
+	// With null URL and HTTP protocol, validateURLIsHTTP skips (null guard):
+	// the only error is that url is required (it is optional for browser
+	// checks only, so the schema no longer marks it Required).
+	if resp.Diagnostics.ErrorsCount() != 1 || resp.Diagnostics.Errors()[0].Summary() != "Missing Required Attribute" {
+		t.Errorf("expected only the missing url error for null URL, got: %v", resp.Diagnostics)
 	}
 }
 

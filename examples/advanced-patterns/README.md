@@ -72,7 +72,7 @@ resource "hyperping_monitor" "http_endpoint" {
 # TCP port (database)
 resource "hyperping_monitor" "database_port" {
   protocol = "port"
-  url      = "tcp://db.example.com:5432"
+  url      = "db.example.com"
   port     = 5432
 }
 ```

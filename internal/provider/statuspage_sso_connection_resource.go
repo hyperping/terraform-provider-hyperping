@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -48,13 +49,15 @@ type StatusPageSSOConnectionResource struct {
 
 // StatusPageSSOConnectionResourceModel describes the resource data model.
 type StatusPageSSOConnectionResourceModel struct {
-	ID             types.String `tfsdk:"id"`
-	Name           types.String `tfsdk:"name"`
-	Issuer         types.String `tfsdk:"issuer"`
-	ClientID       types.String `tfsdk:"client_id"`
-	ClientSecret   types.String `tfsdk:"client_secret"`
-	AllowedDomains types.List   `tfsdk:"allowed_domains"`
-	RedirectURI    types.String `tfsdk:"redirect_uri"`
+	ID                  types.String `tfsdk:"id"`
+	Name                types.String `tfsdk:"name"`
+	Issuer              types.String `tfsdk:"issuer"`
+	ClientID            types.String `tfsdk:"client_id"`
+	ClientSecret        types.String `tfsdk:"client_secret"`
+	ClientSecretWO      types.String `tfsdk:"client_secret_wo"`
+	ClientSecretVersion types.Int64  `tfsdk:"client_secret_wo_version"`
+	AllowedDomains      types.List   `tfsdk:"allowed_domains"`
+	RedirectURI         types.String `tfsdk:"redirect_uri"`
 }
 
 // Metadata returns the resource type name.
@@ -107,10 +110,12 @@ func (r *StatusPageSSOConnectionResource) Schema(_ context.Context, _ resource.S
 					stringvalidator.RegexMatches(regexp.MustCompile(`^\S+$`), "must not contain whitespace"),
 				},
 			},
+			"client_secret_wo":         schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, MarkdownDescription: "Write-only alternative to client_secret. Set client_secret_wo_version to rotate the secret. Requires Terraform 1.11 or later.", Validators: []validator.String{stringvalidator.LengthAtLeast(1), stringvalidator.ExactlyOneOf(path.MatchRoot("client_secret")), stringvalidator.AlsoRequires(path.MatchRoot("client_secret_wo_version"))}},
+			"client_secret_wo_version": schema.Int64Attribute{Optional: true, Description: "Increment to send the write-only value again.", Validators: []validator.Int64{int64validator.AlsoRequires(path.MatchRoot("client_secret_wo"))}},
 			"client_secret": schema.StringAttribute{
 				MarkdownDescription: "Client secret of the application. Write-only on the API side: Hyperping never returns it, " +
 					"so a secret rotated outside Terraform is not detected. After `terraform import`, the next `apply` sends it once.",
-				Required:  true,
+				Optional:  true,
 				Sensitive: true,
 				Validators: []validator.String{
 					StringLength(1, 2048),
@@ -179,6 +184,14 @@ func (r *StatusPageSSOConnectionResource) Create(ctx context.Context, req resour
 		}
 	}
 
+	var supplied types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("client_secret_wo"), &supplied)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if !isNullOrUnknown(supplied) {
+		createReq.ClientSecret = supplied.ValueString()
+	}
 	connection, err := r.client.CreateSSOConnection(ctx, createReq)
 	if err != nil {
 		resp.Diagnostics.AddError(
@@ -242,10 +255,18 @@ func (r *StatusPageSSOConnectionResource) Update(ctx context.Context, req resour
 	// The identity provider settings go together: the API checks them as a set
 	// (a new client ID needs its secret) and skips the check when they are the
 	// ones already saved.
-	if !plan.Issuer.Equal(state.Issuer) || !plan.ClientID.Equal(state.ClientID) || !plan.ClientSecret.Equal(state.ClientSecret) {
+	if !plan.Issuer.Equal(state.Issuer) || !plan.ClientID.Equal(state.ClientID) || !plan.ClientSecret.Equal(state.ClientSecret) || !plan.ClientSecretVersion.Equal(state.ClientSecretVersion) {
 		updateReq.Issuer = tfStringToPtr(plan.Issuer)
 		updateReq.ClientID = tfStringToPtr(plan.ClientID)
 		updateReq.ClientSecret = tfStringToPtr(plan.ClientSecret)
+		var supplied types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("client_secret_wo"), &supplied)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		if !isNullOrUnknown(supplied) {
+			updateReq.ClientSecret = tfStringToPtr(supplied)
+		}
 	}
 	if !isNullOrUnknown(plan.AllowedDomains) && !plan.AllowedDomains.Equal(state.AllowedDomains) {
 		domains := []string{}

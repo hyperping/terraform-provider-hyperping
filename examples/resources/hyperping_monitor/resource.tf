@@ -1,3 +1,9 @@
+variable "api_token" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
 # Basic HTTP monitor - just URL and name
 resource "hyperping_monitor" "basic" {
   name     = "My Website"
@@ -27,6 +33,9 @@ resource "hyperping_monitor" "api_health" {
       value = "${var.api_token}"
     }
   ]
+  # Header values are write-only: increment this when only a value changes
+  # (e.g. a rotated token) so the new values are sent.
+  request_headers_wo_version = 1
 
   request_body = jsonencode({
     check = "health"
@@ -72,4 +81,39 @@ output "portal_certificate_days_left" {
 
 output "portal_domain_days_left" {
   value = hyperping_monitor.expiry_alerts.domain_expiration
+}
+
+# Browser check: a Playwright script run every 10 minutes from the browser
+# regions (frankfurt, sanfrancisco). The URL is optional: the target is in the script.
+variable "shop_password" {
+  type      = string
+  sensitive = true
+  ephemeral = true # write-only values accept ephemeral values (Terraform >= 1.11)
+}
+
+resource "hyperping_monitor" "checkout" {
+  name            = "Checkout flow"
+  protocol        = "browser"
+  check_frequency = 600 # 300, 600, 900, 1800, 3600, 21600, 43200 or 86400
+  regions         = ["frankfurt"]
+
+  script = <<-EOT
+    import { test, expect } from '@playwright/test';
+
+    test('checkout', async ({ page }) => {
+      await page.goto('https://shop.example.com/login');
+      await page.fill('#email', process.env.SHOP_LOGIN);
+      await page.fill('#password', process.env.SHOP_PASSWORD);
+      await page.click('button[type=submit]');
+      await expect(page.getByText('Your cart')).toBeVisible();
+    });
+  EOT
+
+  # The complete set of variables. Values are write-only: never in state.
+  env_variables = [
+    { name = "SHOP_LOGIN", value = "monitoring@example.com" },
+    { name = "SHOP_PASSWORD", value = var.shop_password },
+  ]
+  # Bump to send the values again after changing one (Terraform cannot see it).
+  env_variables_wo_version = 1
 }

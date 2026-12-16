@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -30,7 +29,7 @@ func NewEscalationPolicyDataSource() datasource.DataSource {
 
 // EscalationPolicyDataSource defines the data source implementation.
 type EscalationPolicyDataSource struct {
-	client *hyperping.MCPClient
+	client hyperping.MCPTransport
 }
 
 // EscalationPolicyDataSourceModel describes the data source data model.
@@ -66,29 +65,11 @@ func (d *EscalationPolicyDataSource) Schema(_ context.Context, _ datasource.Sche
 				Computed:            true,
 			},
 			"team": schema.StringAttribute{
-				MarkdownDescription: "The team name this policy belongs to.",
+				MarkdownDescription: "Always empty: escalation policies do not belong to a team.",
+				DeprecationMessage:  escalationTeamDeprecation,
 				Computed:            true,
 			},
-			"steps": schema.ListNestedAttribute{
-				MarkdownDescription: "The escalation steps.",
-				Computed:            true,
-				NestedObject: schema.NestedAttributeObject{
-					Attributes: map[string]schema.Attribute{
-						"delay": schema.Int64Attribute{
-							MarkdownDescription: "Delay in minutes before the step is triggered.",
-							Computed:            true,
-						},
-						"target_type": schema.StringAttribute{
-							MarkdownDescription: "The type of the escalation target (user, schedule, integration).",
-							Computed:            true,
-						},
-						"target_id": schema.StringAttribute{
-							MarkdownDescription: "The ID of the escalation target.",
-							Computed:            true,
-						},
-					},
-				},
-			},
+			"steps": escalationStepsSchema(),
 		},
 	}
 }
@@ -105,7 +86,7 @@ func (d *EscalationPolicyDataSource) Configure(_ context.Context, req datasource
 		return
 	}
 
-	d.client = clients.MCP
+	d.client = clients.MCPTools
 }
 
 // Read refreshes the Terraform state with the latest data.
@@ -124,13 +105,13 @@ func (d *EscalationPolicyDataSource) Read(ctx context.Context, req datasource.Re
 		return
 	}
 
-	policies, err := d.client.ListEscalationPolicies(ctx)
+	policies, err := listEscalationPolicies(ctx, d.client)
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("Escalation Policy", data.ID.ValueString(), err))
 		return
 	}
 
-	var found *hyperping.EscalationPolicy
+	var found *escalationPolicy
 	if !data.ID.IsNull() {
 		id := data.ID.ValueString()
 		for _, p := range policies {
@@ -157,24 +138,10 @@ func (d *EscalationPolicyDataSource) Read(ctx context.Context, req datasource.Re
 		return
 	}
 
-	steps := make([]attr.Value, 0, len(found.Steps))
-	for _, s := range found.Steps {
-		stepObj, diag := types.ObjectValue(EscalationStepAttrTypes(), map[string]attr.Value{
-			"delay":       types.Int64Value(int64(s.Delay)),
-			"target_type": types.StringValue(s.TargetType),
-			"target_id":   types.StringValue(s.TargetID),
-		})
-		resp.Diagnostics.Append(diag...)
-		steps = append(steps, stepObj)
-	}
-
-	stepList, diag := types.ListValue(types.ObjectType{AttrTypes: EscalationStepAttrTypes()}, steps)
-	resp.Diagnostics.Append(diag...)
-
 	data.ID = types.StringValue(found.UUID)
 	data.Name = types.StringValue(found.Name)
-	data.Team = types.StringValue(found.Team)
-	data.Steps = stepList
+	data.Team = types.StringValue("")
+	data.Steps = escalationStepsValue(found.Steps, &resp.Diagnostics)
 
 	// Set state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)

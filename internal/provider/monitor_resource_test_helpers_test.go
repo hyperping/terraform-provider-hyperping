@@ -466,7 +466,7 @@ func (m *mockHyperpingServer) listMonitors(w http.ResponseWriter) {
 
 	monitors := make([]map[string]interface{}, 0, len(m.monitors))
 	for _, id := range uuids {
-		monitors = append(monitors, m.monitors[id])
+		monitors = append(monitors, publicMonitorView(m.monitors[id]))
 	}
 	if err := json.NewEncoder(w).Encode(monitors); err != nil {
 		m.t.Errorf("failed to encode monitors list: %v", err)
@@ -480,6 +480,12 @@ func (m *mockHyperpingServer) createMonitor(w http.ResponseWriter, r *http.Reque
 		if encodeErr := json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request"}); encodeErr != nil {
 			m.t.Errorf("failed to encode error response: %v", encodeErr)
 		}
+		return
+	}
+
+	// Like the API (server/public/monitors.js): a port, ICMP or DNS monitor
+	// targets a hostname, a URL with a scheme is refused.
+	if refuseNonHostTarget(w, getOrDefault(req, "protocol", "http"), req["url"]) {
 		return
 	}
 
@@ -562,10 +568,11 @@ func (m *mockHyperpingServer) createMonitor(w http.ResponseWriter, r *http.Reque
 	// For non-DNS monitors, dns_record_type is intentionally NOT stored —
 	// the real API ignores it and returns null.
 
+	blankHTTPFieldsForNonHTTP(monitor)
 	m.monitors[id] = monitor
 
 	w.WriteHeader(http.StatusCreated)
-	if err := json.NewEncoder(w).Encode(monitor); err != nil {
+	if err := json.NewEncoder(w).Encode(publicMonitorView(monitor)); err != nil {
 		m.t.Errorf("failed to encode monitor response: %v", err)
 	}
 }
@@ -585,7 +592,7 @@ func (m *mockHyperpingServer) getMonitor(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := json.NewEncoder(w).Encode(monitor); err != nil {
+	if err := json.NewEncoder(w).Encode(publicMonitorView(monitor)); err != nil {
 		m.t.Errorf("failed to encode monitor response: %v", err)
 	}
 }
@@ -723,6 +730,13 @@ func (m *mockHyperpingServer) updateMonitor(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Work on a copy: a refused update must leave the stored monitor as it was.
+	updated := make(map[string]interface{}, len(monitor))
+	for k, v := range monitor {
+		updated[k] = v
+	}
+	monitor = updated
+
 	// Apply protocol first so DNS field logic in applyMonitorField sees the new protocol.
 	if proto, ok := req["protocol"]; ok {
 		applyMonitorField(monitor, "protocol", proto)
@@ -735,6 +749,11 @@ func (m *mockHyperpingServer) updateMonitor(w http.ResponseWriter, r *http.Reque
 		applyMonitorField(monitor, key, value)
 	}
 
+	if refuseNonHostTarget(w, monitor["protocol"], monitor["url"]) {
+		return
+	}
+	blankHTTPFieldsForNonHTTP(monitor)
+
 	// When protocol changes away from DNS, clear DNS-specific fields (matches real API behavior).
 	if newProtocol, ok := req["protocol"].(string); ok && newProtocol != "dns" {
 		delete(monitor, "dns_record_type")
@@ -743,7 +762,7 @@ func (m *mockHyperpingServer) updateMonitor(w http.ResponseWriter, r *http.Reque
 	}
 
 	m.monitors[id] = monitor
-	if err := json.NewEncoder(w).Encode(monitor); err != nil {
+	if err := json.NewEncoder(w).Encode(publicMonitorView(monitor)); err != nil {
 		m.t.Errorf("failed to encode monitor response: %v", err)
 	}
 }
@@ -943,4 +962,58 @@ resource "hyperping_monitor" "test" {
   ip_version = %[2]d
 }
 `, baseURL, ipVersion)
+}
+
+// refuseNonHostTarget answers 422 "Invalid hostname" when a port, ICMP or DNS
+// monitor's url carries a scheme, as the API does. Returns true when it did.
+func refuseNonHostTarget(w http.ResponseWriter, protocol, target interface{}) bool {
+	p, _ := protocol.(string)
+	u, _ := target.(string)
+	if (p == "port" || p == "icmp" || p == "dns") && strings.Contains(u, "://") {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_ = json.NewEncoder(w).Encode(map[string]string{"message": "Invalid hostname"})
+		return true
+	}
+	return false
+}
+
+// blankHTTPFieldsForNonHTTP mirrors domainToMonitor: http_method,
+// expected_status_code, request_body and request_headers are null for every
+// protocol but http.
+func blankHTTPFieldsForNonHTTP(monitor map[string]interface{}) {
+	if p, _ := monitor["protocol"].(string); p == "http" || p == "" {
+		return
+	}
+	monitor["http_method"] = nil
+	monitor["expected_status_code"] = nil
+	monitor["request_body"] = nil
+	monitor["request_headers"] = nil
+}
+
+// publicMonitorView is a monitor as the API returns it: a secret request
+// header is {name, value: null, secret: true}, a regular one has no secret key.
+func publicMonitorView(monitor map[string]interface{}) map[string]interface{} {
+	headers, ok := monitor["request_headers"].([]interface{})
+	if !ok {
+		return monitor
+	}
+	out := make(map[string]interface{}, len(monitor))
+	for k, v := range monitor {
+		out[k] = v
+	}
+	masked := make([]interface{}, 0, len(headers))
+	for _, h := range headers {
+		entry, ok := h.(map[string]interface{})
+		if !ok {
+			masked = append(masked, h)
+			continue
+		}
+		if entry["secret"] == true {
+			masked = append(masked, map[string]interface{}{"name": entry["name"], "value": nil, "secret": true})
+			continue
+		}
+		masked = append(masked, map[string]interface{}{"name": entry["name"], "value": entry["value"]})
+	}
+	out["request_headers"] = masked
+	return out
 }

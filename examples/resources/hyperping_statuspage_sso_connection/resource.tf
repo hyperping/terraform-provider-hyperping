@@ -7,13 +7,15 @@ variable "auth0_client_id" {
 variable "auth0_client_secret" {
   type      = string
   sensitive = true
+  ephemeral = true
 }
 
 resource "hyperping_statuspage_sso_connection" "auth0" {
-  name          = "Auth0"
-  issuer        = "https://acme.eu.auth0.com/"
-  client_id     = var.auth0_client_id
-  client_secret = var.auth0_client_secret
+  name                     = "Auth0"
+  issuer                   = "https://acme.eu.auth0.com/"
+  client_id                = var.auth0_client_id
+  client_secret_wo         = var.auth0_client_secret
+  client_secret_wo_version = 1
 
   # Only accounts with these email domains can sign in (omit for any).
   allowed_domains = ["acme.com"]

@@ -51,8 +51,9 @@ resource "hyperping_statuspage_subscriber" "team_emails" {
 
 # Reference status page from another resource
 resource "hyperping_statuspage" "production" {
-  name      = "Production Status"
-  subdomain = "prod-status"
+  name             = "Production Status"
+  hosted_subdomain = "prod-status"
+  settings         = { name = "Production Status", languages = ["en"] }
 }
 
 # Note: Slack subscribers must be configured via Hyperping OAuth flow

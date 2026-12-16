@@ -76,7 +76,7 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				MarkdownDescription: "Total number of healthchecks returned (after filtering).",
 				Computed:            true,
 			},
-			"ids": schema.ListAttribute{
+			"ids": schema.ListAttribute{Sensitive: true,
 				MarkdownDescription: "List of healthcheck UUIDs. Convenient for `for_each` patterns.",
 				Computed:            true,
 				ElementType:         types.StringType,
@@ -86,7 +86,7 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				Computed:            true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"id": schema.StringAttribute{
+						"id": schema.StringAttribute{Sensitive: true,
 							MarkdownDescription: "The unique identifier (UUID) of the healthcheck.",
 							Computed:            true,
 						},
@@ -98,7 +98,7 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 							MarkdownDescription: "The name of the healthcheck.",
 							Computed:            true,
 						},
-						"ping_url": schema.StringAttribute{
+						"ping_url": schema.StringAttribute{Sensitive: true,
 							MarkdownDescription: "The auto-generated ping URL.",
 							Computed:            true,
 						},
@@ -139,11 +139,11 @@ func (d *HealthchecksDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 							Computed:            true,
 						},
 						"period": schema.Int64Attribute{
-							MarkdownDescription: "Calculated period in seconds.",
+							MarkdownDescription: "Calculated period in minutes.",
 							Computed:            true,
 						},
 						"grace_period": schema.Int64Attribute{
-							MarkdownDescription: "Calculated grace period in seconds.",
+							MarkdownDescription: "Calculated grace period in minutes.",
 							Computed:            true,
 						},
 						"last_ping": schema.StringAttribute{
@@ -189,7 +189,10 @@ func (d *HealthchecksDataSource) Read(ctx context.Context, req datasource.ReadRe
 		return
 	}
 
-	healthchecks, err := d.client.ListHealthchecks(ctx)
+	// The list has no escalationPolicy object: escalation_policy is read
+	// from the raw response (#22).
+	hook := &wireHook{}
+	healthchecks, err := d.client.ListHealthchecks(withWireHook(ctx, hook))
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error reading healthchecks",
@@ -215,8 +218,12 @@ func (d *HealthchecksDataSource) Read(ctx context.Context, req datasource.ReadRe
 
 	config.Healthchecks = make([]HealthcheckDataModel, len(filteredHealthchecks))
 	healthcheckIDs := make([]string, len(filteredHealthchecks))
+	policies := healthcheckEscalationPoliciesFromWire(hook.lastGET())
 	for i, hc := range filteredHealthchecks {
 		d.mapHealthcheckToDataModel(&hc, &config.Healthchecks[i])
+		if ep, ok := policies[hc.UUID]; ok {
+			config.Healthchecks[i].EscalationPolicy = ep
+		}
 		if resp.Diagnostics.HasError() {
 			return
 		}

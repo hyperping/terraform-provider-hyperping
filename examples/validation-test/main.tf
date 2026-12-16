@@ -2,12 +2,12 @@
 # This file contains valid configurations that should pass terraform validate
 
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.11"
 
   required_providers {
     hyperping = {
       source  = "hyperping/hyperping"
-      version = "~> 2.1"
+      version = "~> 3.0"
     }
   }
 }

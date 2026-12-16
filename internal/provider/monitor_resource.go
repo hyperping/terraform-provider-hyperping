@@ -6,6 +6,8 @@ package provider
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
@@ -33,6 +35,7 @@ var (
 	_ resource.Resource                   = &MonitorResource{}
 	_ resource.ResourceWithImportState    = &MonitorResource{}
 	_ resource.ResourceWithValidateConfig = &MonitorResource{}
+	_ resource.ResourceWithModifyPlan     = &MonitorResource{}
 )
 
 // NewMonitorResource creates a new monitor resource.
@@ -47,6 +50,8 @@ type MonitorResource struct {
 
 // MonitorResourceModel describes the resource data model.
 type MonitorResourceModel struct {
+	Proxy                types.String `tfsdk:"proxy"`
+	ProxyVersion         types.Int64  `tfsdk:"proxy_wo_version"`
 	ID                   types.String `tfsdk:"id"`
 	Name                 types.String `tfsdk:"name"`
 	URL                  types.String `tfsdk:"url"`
@@ -55,6 +60,7 @@ type MonitorResourceModel struct {
 	CheckFrequency       types.Int64  `tfsdk:"check_frequency"`
 	Regions              types.List   `tfsdk:"regions"`
 	RequestHeaders       types.List   `tfsdk:"request_headers"`
+	RequestHeadersWOVer  types.Int64  `tfsdk:"request_headers_wo_version"`
 	RequestBody          types.String `tfsdk:"request_body"`
 	ExpectedStatusCode   types.String `tfsdk:"expected_status_code"`
 	FollowRedirects      types.Bool   `tfsdk:"follow_redirects"`
@@ -71,12 +77,25 @@ type MonitorResourceModel struct {
 	IsDown               types.Bool   `tfsdk:"is_down"`
 	SSLExpiration        types.Int64  `tfsdk:"ssl_expiration"`
 	SSLAlertDays         types.Int64  `tfsdk:"ssl_alert_days"`
+	GroupID              types.Int64  `tfsdk:"group_id"`
+	SortOrder            types.Int64  `tfsdk:"sort_order"`
+	ExternalID           types.String `tfsdk:"external_id"`
+	DoubleCheck          types.Bool   `tfsdk:"double_check"`
+	RepeatEvery          types.Int64  `tfsdk:"repeat_every"`
+	DefaultSeverity      types.String `tfsdk:"default_severity"`
+	VerifySSL            types.Bool   `tfsdk:"verify_ssl"`
+	Timeout              types.Int64  `tfsdk:"timeout"`
+	ShowURL              types.Bool   `tfsdk:"show_url"`
 	IPVersion            types.Int64  `tfsdk:"ip_version"`
 	SSLReminders         types.Bool   `tfsdk:"ssl_reminders"`
 	SSLNotifyOnChange    types.Bool   `tfsdk:"ssl_notify_on_change"`
 	DomainAlertDays      types.Int64  `tfsdk:"domain_alert_days"`
 	DomainExpiration     types.Int64  `tfsdk:"domain_expiration"`
 	ProjectUUID          types.String `tfsdk:"project_uuid"`
+	// Browser checks (monitor_browser.go).
+	Script                types.String `tfsdk:"script"`
+	EnvVariables          types.List   `tfsdk:"env_variables"`
+	EnvVariablesWOVersion types.Int64  `tfsdk:"env_variables_wo_version"`
 }
 
 // Metadata returns the resource type name.
@@ -105,54 +124,77 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				},
 			},
 			"url": schema.StringAttribute{
-				MarkdownDescription: "The URL to monitor. For HTTP/ICMP/port protocols, must include scheme " +
-					"(e.g., `https://api.example.com/health`). For DNS protocol, use a bare domain (e.g., `example.com`).",
-				Required: true,
+				MarkdownDescription: "What to monitor. For the `http` protocol, a URL with its scheme " +
+					"(e.g., `https://api.example.com/health`). For the `port` and `icmp` protocols, a hostname or IP address " +
+					"(e.g., `db.example.com`); `https://db.example.com` is also accepted and names the same host " +
+					"(Hyperping stores the hostname, the state keeps the configured spelling). " +
+					"For the `dns` protocol, a bare domain (e.g., `example.com`). " +
+					"Required for every protocol but `browser`, whose target is in its script (omitted, it reads back as `\"\"`).",
+				Optional: true,
+				Computed: true,
 				Validators: []validator.String{
 					StringLength(1, 2048),
 				},
+				PlanModifiers: []planmodifier.String{
+					monitorURLPlanModifier{},
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
 			"protocol": schema.StringAttribute{
-				MarkdownDescription: "The protocol type. Valid values: `http`, `port`, `icmp`, `dns`. Defaults to `http`.",
-				Optional:            true,
-				Computed:            true,
-				Default:             stringdefault.StaticString("http"),
+				MarkdownDescription: "The protocol type. Valid values: `http`, `port`, `icmp`, `dns`, `browser` (a browser check: " +
+					"a Playwright `script` run on a schedule). Defaults to `http`. Changing it to or from `browser` replaces the monitor.",
+				Optional: true,
+				Computed: true,
+				Default:  stringdefault.StaticString("http"),
 				Validators: []validator.String{
 					stringvalidator.OneOf(hyperping.AllowedProtocols...),
 				},
+				PlanModifiers: []planmodifier.String{
+					protocolBrowserReplace(),
+				},
 			},
 			"http_method": schema.StringAttribute{
-				MarkdownDescription: "HTTP method to use. Only valid when protocol is `http`. Valid values: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. Defaults to `GET`.",
-				Optional:            true,
-				Computed:            true,
-				Default:             stringdefault.StaticString("GET"),
+				MarkdownDescription: "HTTP method to use. Only valid when protocol is `http`. Valid values: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`. " +
+					"Defaults to `GET` for `http` monitors; not set for other protocols.",
+				Optional: true,
+				Computed: true,
 				Validators: []validator.String{
 					stringvalidator.OneOf(hyperping.AllowedMethods...),
 				},
-			},
-			"check_frequency": schema.Int64Attribute{
-				MarkdownDescription: "Check frequency in seconds. Valid values: `10`, `20`, `30`, `60`, `120`, `180`, `300`, `600`, `1800`, `3600`, `21600`, `43200`, `86400`. Defaults to `60`.",
-				Optional:            true,
-				Computed:            true,
-				Default:             int64default.StaticInt64(hyperping.DefaultMonitorFrequency),
-				Validators: []validator.Int64{
-					int64validator.OneOf(10, 20, 30, 60, 120, 180, 300, 600, 1800, 3600, 21600, 43200, 86400),
+				PlanModifiers: []planmodifier.String{
+					httpOnlyStringDefault{value: "GET"},
 				},
 			},
+			"check_frequency": schema.Int64Attribute{
+				MarkdownDescription: "Check frequency in seconds. Valid values: `10`, `20`, `30`, `60`, `120`, `180`, `300`, `600`, `1800`, `3600`, `21600`, `43200`, `86400`. Defaults to `60`. " +
+					"Required for browser checks, which take `300`, `600`, `900`, `1800`, `3600`, `21600`, `43200` or `86400`.",
+				Optional:   true,
+				Computed:   true,
+				Default:    int64default.StaticInt64(hyperping.DefaultMonitorFrequency),
+				Validators: monitorFrequencyValidators(),
+			},
 			"regions": schema.ListAttribute{
-				MarkdownDescription: "List of monitoring regions. Use the `hyperping_monitoring_locations` data source to discover available locations.",
-				Optional:            true,
-				Computed:            true,
-				ElementType:         types.StringType,
+				MarkdownDescription: "List of monitoring regions. Use the `hyperping_monitoring_locations` data source to discover available locations. " +
+					"The order does not matter: the same regions in another order plan no change.",
+				Optional:    true,
+				Computed:    true,
+				ElementType: types.StringType,
 				Validators: []validator.List{
-					listvalidator.ValueStringsAre(stringvalidator.OneOf(hyperping.AllowedRegions...)),
+					listvalidator.ValueStringsAre(stringvalidator.RegexMatches(regexp.MustCompile(`^[a-zA-Z0-9]{1,256}$`), "Use an active location code from hyperping_monitoring_locations.")),
+				},
+				PlanModifiers: []planmodifier.List{
+					regionsOrderPlanModifier{},
 				},
 			},
 			"request_headers": schema.ListNestedAttribute{
 				MarkdownDescription: "Custom HTTP headers to send with the request. Only valid when protocol is `http`. " +
 					"`Authorization` and `Cookie` are allowed for probing endpoints behind authentication. " +
-					"The `value` field is write-only: it is masked in plan output and never persisted to state.",
+					"The `value` field is write-only: it is masked in plan output and never persisted to state. " +
+					"Set `secret` to keep a value out of the API's responses too.",
 				Optional: true,
+				PlanModifiers: []planmodifier.List{
+					requestHeadersSecretPlanModifier{},
+				},
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
 						"name": schema.StringAttribute{
@@ -169,8 +211,8 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 						"value": schema.StringAttribute{
 							MarkdownDescription: "The header value. Sensitive: masked in plan output. " +
 								"Write-only: the value is never persisted to Terraform state (requires Terraform >= 1.11). " +
-								"Because write-only values are null in state, editing only a header's value produces no diff; " +
-								"change the header name or add/remove a header entry to force the new value to be sent.",
+								"Because write-only values are null in state, editing only a header's value produces no diff: " +
+								"change `request_headers_wo_version` in the same apply to send the new values.",
 							Required:  true,
 							Sensitive: true,
 							WriteOnly: true,
@@ -178,8 +220,23 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 								NoControlCharacters("Header value must not contain CR, LF, or NULL characters to prevent HTTP header injection."),
 							},
 						},
+						"secret": schema.BoolAttribute{
+							MarkdownDescription: "Whether Hyperping keeps the value secret: a secret header's value is never returned " +
+								"by the API, the MCP server or the dashboard, which only show its name. " +
+								"If omitted, the header keeps the flag Hyperping has (`false` for a new header, `true` for one " +
+								"made secret in the dashboard). Set `false` to make a secret header readable again.",
+							Optional: true,
+							Computed: true,
+						},
 					},
 				},
+			},
+			"request_headers_wo_version": schema.Int64Attribute{
+				MarkdownDescription: "Any number, stored in state. The values of `request_headers` are write-only, so " +
+					"Terraform cannot see a change of a value alone: change this number (e.g. increment it) in the same " +
+					"apply to send every header value of the configuration again, like the `*_wo_version` attributes of " +
+					"other providers. Not set by `terraform import`.",
+				Optional: true,
 			},
 			"request_body": schema.StringAttribute{
 				MarkdownDescription: "HTTP request body. Only valid when protocol is `http` and http_method is `POST`, `PUT`, or `PATCH`.",
@@ -188,19 +245,25 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"expected_status_code": schema.StringAttribute{
 				MarkdownDescription: "Expected HTTP status code pattern. " +
 					"Use a specific code like `200`, a wildcard like `2xx` (200-299), " +
-					"or a range like `1xx-3xx` (100-399). Defaults to `2xx`.",
+					"or a range like `1xx-3xx` (100-399). Only valid when protocol is `http`. " +
+					"Defaults to `2xx` for `http` monitors; not set for other protocols.",
 				Optional: true,
 				Computed: true,
-				Default:  stringdefault.StaticString("2xx"),
 				Validators: []validator.String{
 					StatusCodePattern(),
 				},
+				PlanModifiers: []planmodifier.String{
+					httpOnlyStringDefault{value: "2xx"},
+				},
 			},
 			"follow_redirects": schema.BoolAttribute{
-				MarkdownDescription: "Whether to follow HTTP redirects. Only applies to `http` protocol monitors. Defaults to `true`.",
-				Optional:            true,
-				Computed:            true,
-				Default:             booldefault.StaticBool(true),
+				MarkdownDescription: "Whether to follow HTTP redirects. Only valid when protocol is `http`. " +
+					"Defaults to `true` for `http` monitors; not set for other protocols.",
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.Bool{
+					httpOnlyBoolDefault{value: true},
+				},
 			},
 			"paused": schema.BoolAttribute{
 				MarkdownDescription: "Whether the monitor is paused. Defaults to `false`.",
@@ -215,6 +278,20 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					PortRange(),
 				},
 			},
+			// WriteOnly already omits the value from plans and state. A new
+			// Sensitive mark on a null proxy produces a spurious 2.2 upgrade
+			// update when a plan is made with -refresh=false (Terraform 1.11).
+			"proxy":            schema.StringAttribute{Optional: true, WriteOnly: true, Validators: []validator.String{stringvalidator.AlsoRequires(path.MatchRoot("proxy_wo_version"))}, MarkdownDescription: "Proxy address, kept out of state. Increment proxy_wo_version to rotate or clear it."},
+			"proxy_wo_version": schema.Int64Attribute{Optional: true, MarkdownDescription: "Change to send proxy again. Change while omitting proxy to clear it."},
+			"group_id":         schema.Int64Attribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}, Validators: []validator.Int64{int64validator.AtLeast(0)}, MarkdownDescription: "Group ID. Use 0 to detach the monitor."},
+			"sort_order":       schema.Int64Attribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}, Validators: []validator.Int64{int64validator.AtLeast(0)}, MarkdownDescription: "Position in the monitor group."},
+			"external_id":      schema.StringAttribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, MarkdownDescription: "Unique identifier within the project. Set an empty string to remove it."},
+			"double_check":     schema.BoolAttribute{Optional: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}, Computed: true, Description: "Confirm failures before opening an incident."},
+			"repeat_every":     schema.Int64Attribute{Optional: true, Validators: []validator.Int64{int64validator.Between(0, 60)}, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}, Computed: true, Description: "Minutes between repeated alerts. Zero disables repeats."},
+			"default_severity": schema.StringAttribute{Optional: true, Validators: []validator.String{stringvalidator.OneOf("", "minor", "major", "critical")}, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, Computed: true, Description: "Severity for new incidents. Use an empty string to inherit the project default."},
+			"verify_ssl":       schema.BoolAttribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}, MarkdownDescription: "Verify the TLS certificate when checking the endpoint."},
+			"timeout":          schema.Int64Attribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}, Validators: []validator.Int64{int64validator.AtLeast(1)}, MarkdownDescription: "Request timeout in seconds."},
+			"show_url":         schema.BoolAttribute{Computed: true, Optional: true, PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()}, MarkdownDescription: "Display the URL."},
 			"ip_version": schema.Int64Attribute{
 				MarkdownDescription: "IP version used to reach the target: `4` or `6`. An IPv6 monitor is checked over IPv6 only, " +
 					"from the selected regions that have an IPv6 probe. Available for the `http`, `port` and `icmp` protocols. " +
@@ -341,6 +418,9 @@ func (r *MonitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
+			"script":                   browserScriptAttribute(),
+			"env_variables":            browserEnvVariablesAttribute(),
+			"env_variables_wo_version": browserEnvVariablesWOVersionAttribute(),
 		},
 	}
 }
@@ -380,6 +460,10 @@ func (r *MonitorResource) Create(ctx context.Context, req resource.CreateRequest
 
 	// Build create request from plan (now carrying write-only header values)
 	createReq := r.buildCreateRequest(ctx, &plan, &resp.Diagnostics)
+	var proxy types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("proxy"), &proxy)...)
+	createReq.Proxy = tfStringToPtr(proxy)
+	applyBrowserCreate(&plan, readConfigEnvVariables(ctx, req.Config, &resp.Diagnostics), &createReq, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -390,8 +474,8 @@ func (r *MonitorResource) Create(ctx context.Context, req resource.CreateRequest
 	// Save desired paused state (create API doesn't support paused field)
 	wantPaused := !plan.Paused.IsNull() && plan.Paused.ValueBool()
 
-	// Call API to create monitor
-	createResp, err := r.client.CreateMonitor(ctx, createReq)
+	// Call API to create monitor; the hook marks the secret headers.
+	createResp, err := r.client.CreateMonitor(withWireHook(ctx, monitorWriteHook(secretHeaderNames(stateHeaders))), createReq)
 	if err != nil {
 		resp.Diagnostics.Append(NewCreateErrorWithContext("Monitor", err))
 		return
@@ -414,6 +498,7 @@ func (r *MonitorResource) Create(ctx context.Context, req resource.CreateRequest
 
 	// Map API response to Terraform state
 	r.mapMonitorToModel(monitor, &plan, &resp.Diagnostics)
+	mapBrowserFields(monitor, &plan, plan.Script, plan.EnvVariables, false, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -448,7 +533,9 @@ func (r *MonitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 		return
 	}
 
-	monitor, err := r.client.GetMonitor(ctx, state.ID.ValueString())
+	priorHeaders := state.RequestHeaders
+	readHook := &wireHook{}
+	monitor, err := r.client.GetMonitor(withWireHook(ctx, readHook), state.ID.ValueString())
 	if err != nil {
 		if hyperping.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
@@ -463,6 +550,7 @@ func (r *MonitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 	priorRequiredKeyword := state.RequiredKeyword
 
 	r.mapMonitorToModel(monitor, &state, &resp.Diagnostics)
+	mapBrowserFields(monitor, &state, state.Script, state.EnvVariables, consumeImportFlag(ctx, req, resp), &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -475,7 +563,13 @@ func (r *MonitorResource) Read(ctx context.Context, req resource.ReadRequest, re
 	}
 
 	// request_headers[].value is write-only: keep the header names from the API
-	// (so import and drift detection work) but never persist the values.
+	// (so import and drift detection work) but never persist the values. The
+	// secret flags come from the raw response (the prior ones without it).
+	secret, ok := secretHeadersFromWire(readHook.lastGET())[monitor.UUID]
+	if !ok {
+		secret = headerSecretFlags(priorHeaders)
+	}
+	state.RequestHeaders = applySecretHeaderFlags(state.RequestHeaders, secret, &resp.Diagnostics)
 	state.RequestHeaders = nullifyRequestHeaderValues(state.RequestHeaders, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -505,6 +599,13 @@ func (r *MonitorResource) Update(ctx context.Context, req resource.UpdateRequest
 
 	// Build update request with only changed fields
 	updateReq := r.buildUpdateRequest(ctx, &plan, &state, &resp.Diagnostics)
+	if !plan.ProxyVersion.Equal(state.ProxyVersion) && !plan.ProxyVersion.IsNull() {
+		var proxy types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("proxy"), &proxy)...)
+		value := tfStringToPtr(proxy)
+		updateReq.Proxy = &value
+	}
+	applyBrowserUpdate(&plan, &state, readConfigEnvVariables(ctx, req.Config, &resp.Diagnostics), &updateReq)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -512,8 +613,18 @@ func (r *MonitorResource) Update(ctx context.Context, req resource.UpdateRequest
 	// State must never persist write-only header values.
 	plan.RequestHeaders = stateHeaders
 
-	// Call API to update monitor
-	monitor, err := r.client.UpdateMonitor(ctx, state.ID.ValueString(), updateReq)
+	// A header whose flag is still null (2.2.0 state, planned with
+	// -refresh=false) keeps the flag Hyperping has.
+	secretNames := secretHeaderNames(stateHeaders)
+	if updateReq.RequestHeaders != nil {
+		if err := resolveNullSecretFlags(ctx, r.client, state.ID.ValueString(), stateHeaders, secretNames); err != nil {
+			resp.Diagnostics.Append(NewReadErrorWithContext("Monitor", state.ID.ValueString(), err))
+			return
+		}
+	}
+
+	// Call API to update monitor; the hook marks the secret headers.
+	monitor, err := r.client.UpdateMonitor(withWireHook(ctx, monitorWriteHook(secretNames)), state.ID.ValueString(), updateReq)
 	if err != nil {
 		resp.Diagnostics.Append(NewUpdateErrorWithContext("Monitor", state.ID.ValueString(), err))
 		return
@@ -525,6 +636,7 @@ func (r *MonitorResource) Update(ctx context.Context, req resource.UpdateRequest
 
 	// Map API response to Terraform state
 	r.mapMonitorToModel(monitor, &plan, &resp.Diagnostics)
+	mapBrowserFields(monitor, &plan, plan.Script, plan.EnvVariables, false, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -564,12 +676,47 @@ func (r *MonitorResource) Delete(ctx context.Context, req resource.DeleteRequest
 
 // ImportState imports an existing resource into Terraform.
 func (r *MonitorResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	if externalID, ok := strings.CutPrefix(req.ID, "external:"); ok {
+		if externalID == "" {
+			resp.Diagnostics.AddError("Empty external ID", "Use external:<external_id>.")
+			return
+		}
+		monitors, err := r.client.ListMonitors(ctx)
+		if err != nil {
+			resp.Diagnostics.Append(NewReadErrorWithContext("Monitor", externalID, err))
+			return
+		}
+		var matches []string
+		for _, m := range monitors {
+			if m.ExternalID != nil && *m.ExternalID == externalID {
+				matches = append(matches, m.UUID)
+			}
+		}
+		if len(matches) != 1 {
+			resp.Diagnostics.AddError("External ID must match one monitor", fmt.Sprintf("Found %d monitors.", len(matches)))
+			return
+		}
+		req.ID = matches[0]
+	}
+
 	// Validate the import ID before setting state (VULN-015)
 	if err := hyperping.ValidateResourceID(req.ID); err != nil {
 		resp.Diagnostics.Append(newImportError("Monitor", err))
 		return
 	}
 	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	markImportedForEnvVariables(ctx, resp)
+}
+
+// secretHeaderNames returns the names of the headers planned secret.
+func secretHeaderNames(headers types.List) map[string]bool {
+	out := map[string]bool{}
+	for name, secret := range headerSecretFlags(headers) {
+		if secret {
+			out[name] = true
+		}
+	}
+	return out
 }
 
 // readConfigRequestHeaders returns the request_headers list from the resource
@@ -588,6 +735,7 @@ func readConfigRequestHeaders(ctx context.Context, cfg tfsdk.Config, diags *diag
 // empty/null for these fields on non-HTTP monitors, but Terraform needs them
 // preserved to avoid unnecessary diffs.
 type savedHTTPFields struct {
+	url                types.String
 	httpMethod         types.String
 	expectedStatusCode types.String
 	followRedirects    types.Bool
@@ -596,6 +744,7 @@ type savedHTTPFields struct {
 // saveHTTPFields captures the HTTP-specific fields from a model before mapping.
 func saveHTTPFields(model *MonitorResourceModel) savedHTTPFields {
 	return savedHTTPFields{
+		url:                model.URL,
 		httpMethod:         model.HTTPMethod,
 		expectedStatusCode: model.ExpectedStatusCode,
 		followRedirects:    model.FollowRedirects,
@@ -606,19 +755,36 @@ func saveHTTPFields(model *MonitorResourceModel) savedHTTPFields {
 // monitor protocol is not "http". The API returns empty/null values for these
 // fields on non-HTTP monitors, so we restore the plan/state values to prevent
 // spurious Terraform diffs.
+//
+// The plan never sets them for a non-HTTP monitor (httpOnlyStringDefault), so
+// the saved value is what state already held: null for a monitor created or
+// imported by this version, the value an earlier version stored otherwise
+// (#16). An unknown planned value (protocol unknown at plan time) becomes null.
 func restoreHTTPFieldsForNonHTTP(protocol string, model *MonitorResourceModel, saved savedHTTPFields) {
+	// A port/ICMP target configured as https://host is stored as host.
+	model.URL = keepEquivalentURL(protocol, model.URL, saved.url)
 	if protocol == "http" {
 		return
 	}
-	if !saved.httpMethod.IsNull() {
-		model.HTTPMethod = saved.httpMethod
+	model.HTTPMethod = knownStringOrNull(saved.httpMethod)
+	model.ExpectedStatusCode = knownStringOrNull(saved.expectedStatusCode)
+	model.FollowRedirects = knownBoolOrNull(saved.followRedirects)
+}
+
+// knownStringOrNull turns an unknown value into null.
+func knownStringOrNull(v types.String) types.String {
+	if v.IsUnknown() {
+		return types.StringNull()
 	}
-	if !saved.expectedStatusCode.IsNull() {
-		model.ExpectedStatusCode = saved.expectedStatusCode
+	return v
+}
+
+// knownBoolOrNull turns an unknown value into null.
+func knownBoolOrNull(v types.Bool) types.Bool {
+	if v.IsUnknown() {
+		return types.BoolNull()
 	}
-	if !saved.followRedirects.IsNull() {
-		model.FollowRedirects = saved.followRedirects
-	}
+	return v
 }
 
 // mapMonitorToModel maps a hyperping.Monitor to the Terraform model.
@@ -635,7 +801,8 @@ func (r *MonitorResource) mapMonitorToModel(monitor *hyperping.Monitor, model *M
 	model.Protocol = common.Protocol
 	model.HTTPMethod = common.HTTPMethod
 	model.CheckFrequency = common.CheckFrequency
-	model.Regions = common.Regions
+	// The order of the regions means nothing: keep the configured one (#20).
+	model.Regions = keepRegionsOrder(common.Regions, model.Regions)
 	model.RequestHeaders = common.RequestHeaders
 	model.RequestBody = common.RequestBody
 	model.ExpectedStatusCode = common.ExpectedStatusCode
@@ -653,6 +820,24 @@ func (r *MonitorResource) mapMonitorToModel(monitor *hyperping.Monitor, model *M
 	model.IsDown = common.IsDown
 	model.SSLExpiration = common.SSLExpiration
 	model.SSLAlertDays = common.SSLAlertDays
+	if common.GroupID.IsNull() && !isNullOrUnknown(model.GroupID) && model.GroupID.ValueInt64() == 0 {
+		common.GroupID = model.GroupID
+	}
+	model.GroupID = common.GroupID
+	model.SortOrder = common.SortOrder
+	if common.ExternalID.IsNull() && !isNullOrUnknown(model.ExternalID) && model.ExternalID.ValueString() == "" {
+		common.ExternalID = model.ExternalID
+	}
+	model.ExternalID = common.ExternalID
+	if common.DefaultSeverity.IsNull() && !isNullOrUnknown(model.DefaultSeverity) && model.DefaultSeverity.ValueString() == "" {
+		common.DefaultSeverity = model.DefaultSeverity
+	}
+	model.DoubleCheck = common.DoubleCheck
+	model.RepeatEvery = common.RepeatEvery
+	model.DefaultSeverity = common.DefaultSeverity
+	model.VerifySSL = common.VerifySSL
+	model.Timeout = common.Timeout
+	model.ShowURL = common.ShowURL
 	model.IPVersion = common.IPVersion
 	model.SSLReminders = common.SSLReminders
 	model.SSLNotifyOnChange = common.SSLNotifyOnChange
@@ -666,7 +851,7 @@ func (r *MonitorResource) mapMonitorToModel(monitor *hyperping.Monitor, model *M
 func (r *MonitorResource) buildCreateRequest(ctx context.Context, plan *MonitorResourceModel, diags *diag.Diagnostics) hyperping.CreateMonitorRequest {
 	createReq := hyperping.CreateMonitorRequest{
 		Name:               plan.Name.ValueString(),
-		URL:                plan.URL.ValueString(),
+		URL:                monitorTargetForAPI(plan.Protocol.ValueString(), plan.URL.ValueString()),
 		Protocol:           plan.Protocol.ValueString(),
 		HTTPMethod:         plan.HTTPMethod.ValueString(),
 		CheckFrequency:     int(plan.CheckFrequency.ValueInt64()),
@@ -712,6 +897,19 @@ func (r *MonitorResource) buildCreateRequest(ctx context.Context, plan *MonitorR
 
 	// Handle optional ip_version. Optional+Computed: not sent when omitted (IPv4 on create).
 	createReq.IPVersion = tfIntToPtr(plan.IPVersion)
+	createReq.ShowURL = tfBoolToPtr(plan.ShowURL)
+	createReq.Timeout = tfIntToPtr(plan.Timeout)
+	createReq.DoubleCheck = tfBoolToPtr(plan.DoubleCheck)
+	createReq.RepeatEvery = tfIntToPtr(plan.RepeatEvery)
+	createReq.DefaultSeverity = tfStringToPtr(plan.DefaultSeverity)
+	createReq.VerifySSL = tfBoolToPtr(plan.VerifySSL)
+	if plan.ExternalID.ValueString() != "" {
+		createReq.ExternalID = tfStringToPtr(plan.ExternalID)
+	}
+	createReq.SortOrder = tfIntToPtr(plan.SortOrder)
+	if plan.GroupID.ValueInt64() != 0 {
+		createReq.GroupID = tfIntToPtr(plan.GroupID)
+	}
 
 	// Handle optional TLS certificate / domain expiry alert settings.
 	// Optional+Computed: when omitted from config the plan value is unknown,
@@ -759,8 +957,12 @@ func (r *MonitorResource) applySimpleFieldChanges(plan *MonitorResourceModel, st
 		updateReq.Name = tfStringToPtr(plan.Name)
 	}
 
-	if !plan.URL.Equal(state.URL) {
-		updateReq.URL = tfStringToPtr(plan.URL)
+	// A port/ICMP monitor takes a hostname: send it when the url changes, and
+	// when the protocol changes (an http monitor's stored https:// URL would be
+	// refused as the target of a port monitor).
+	if !plan.URL.Equal(state.URL) || (!plan.Protocol.Equal(state.Protocol) && !plan.URL.IsUnknown()) {
+		target := monitorTargetForAPI(plan.Protocol.ValueString(), plan.URL.ValueString())
+		updateReq.URL = &target
 	}
 
 	if !plan.Protocol.Equal(state.Protocol) {
@@ -796,8 +998,12 @@ func (r *MonitorResource) applySimpleFieldChanges(plan *MonitorResourceModel, st
 // Handles: request_headers, request_body, expected_status_code (via UpdateMonitorRequest).
 // Note: http_method, follow_redirects are handled in applySimpleFieldChanges.
 func applyHTTPFieldChanges(plan *MonitorResourceModel, state *MonitorResourceModel, updateReq *hyperping.UpdateMonitorRequest, diags *diag.Diagnostics) {
-	// Handle request headers (skip if unknown)
-	if !plan.RequestHeaders.IsUnknown() && !plan.RequestHeaders.Equal(state.RequestHeaders) {
+	// Handle request headers (skip if unknown). plan.RequestHeaders holds the
+	// config headers with their write-only values; a new
+	// request_headers_wo_version sends them even when only a value changed,
+	// which Terraform cannot see (#19).
+	woVersionChanged := !plan.RequestHeadersWOVer.Equal(state.RequestHeadersWOVer)
+	if !plan.RequestHeaders.IsUnknown() && (woVersionChanged || !plan.RequestHeaders.Equal(state.RequestHeaders)) {
 		if plan.RequestHeaders.IsNull() {
 			emptyHeaders := []hyperping.RequestHeader{}
 			updateReq.RequestHeaders = &emptyHeaders
@@ -877,6 +1083,41 @@ func applyMonitoringFieldChanges(ctx context.Context, plan *MonitorResourceModel
 	}
 
 	// Handle ip_version (Optional+Computed: only sent when known and changed)
+	if !isNullOrUnknown(plan.GroupID) && !plan.GroupID.Equal(state.GroupID) {
+		var value *int
+		if plan.GroupID.ValueInt64() != 0 {
+			value = tfIntToPtr(plan.GroupID)
+		}
+		updateReq.GroupID = &value
+	}
+	if !isNullOrUnknown(plan.SortOrder) && (!plan.SortOrder.Equal(state.SortOrder) || updateReq.GroupID != nil) {
+		updateReq.SortOrder = tfIntToPtr(plan.SortOrder)
+	}
+	if !isNullOrUnknown(plan.ExternalID) && !plan.ExternalID.Equal(state.ExternalID) {
+		var value *string
+		if plan.ExternalID.ValueString() != "" {
+			value = tfStringToPtr(plan.ExternalID)
+		}
+		updateReq.ExternalID = &value
+	}
+	if !isNullOrUnknown(plan.DoubleCheck) && !plan.DoubleCheck.Equal(state.DoubleCheck) {
+		updateReq.DoubleCheck = tfBoolToPtr(plan.DoubleCheck)
+	}
+	if !isNullOrUnknown(plan.RepeatEvery) && !plan.RepeatEvery.Equal(state.RepeatEvery) {
+		updateReq.RepeatEvery = tfIntToPtr(plan.RepeatEvery)
+	}
+	if !isNullOrUnknown(plan.DefaultSeverity) && !plan.DefaultSeverity.Equal(state.DefaultSeverity) {
+		updateReq.DefaultSeverity = tfStringToPtr(plan.DefaultSeverity)
+	}
+	if !isNullOrUnknown(plan.VerifySSL) && !plan.VerifySSL.Equal(state.VerifySSL) {
+		updateReq.VerifySSL = tfBoolToPtr(plan.VerifySSL)
+	}
+	if !isNullOrUnknown(plan.Timeout) && !plan.Timeout.Equal(state.Timeout) {
+		updateReq.Timeout = tfIntToPtr(plan.Timeout)
+	}
+	if !isNullOrUnknown(plan.ShowURL) && !plan.ShowURL.Equal(state.ShowURL) {
+		updateReq.ShowURL = tfBoolToPtr(plan.ShowURL)
+	}
 	if !plan.IPVersion.Equal(state.IPVersion) {
 		updateReq.IPVersion = tfIntToPtr(plan.IPVersion)
 	}

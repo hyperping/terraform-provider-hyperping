@@ -57,12 +57,23 @@ type MonitorDataSourceModel struct {
 	IsDown               types.Bool   `tfsdk:"is_down"`
 	SSLExpiration        types.Int64  `tfsdk:"ssl_expiration"`
 	SSLAlertDays         types.Int64  `tfsdk:"ssl_alert_days"`
+	GroupID              types.Int64  `tfsdk:"group_id"`
+	SortOrder            types.Int64  `tfsdk:"sort_order"`
+	ExternalID           types.String `tfsdk:"external_id"`
+	DoubleCheck          types.Bool   `tfsdk:"double_check"`
+	RepeatEvery          types.Int64  `tfsdk:"repeat_every"`
+	DefaultSeverity      types.String `tfsdk:"default_severity"`
+	VerifySSL            types.Bool   `tfsdk:"verify_ssl"`
+	Timeout              types.Int64  `tfsdk:"timeout"`
+	ShowURL              types.Bool   `tfsdk:"show_url"`
 	IPVersion            types.Int64  `tfsdk:"ip_version"`
 	SSLReminders         types.Bool   `tfsdk:"ssl_reminders"`
 	SSLNotifyOnChange    types.Bool   `tfsdk:"ssl_notify_on_change"`
 	DomainAlertDays      types.Int64  `tfsdk:"domain_alert_days"`
 	DomainExpiration     types.Int64  `tfsdk:"domain_expiration"`
 	ProjectUUID          types.String `tfsdk:"project_uuid"`
+	Script               types.String `tfsdk:"script"`
+	EnvVariableNames     types.List   `tfsdk:"env_variable_names"`
 }
 
 // Metadata returns the data source type name.
@@ -119,6 +130,10 @@ func (d *MonitorDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 							Computed:            true,
 							Sensitive:           true,
 						},
+						"secret": schema.BoolAttribute{
+							MarkdownDescription: "Whether the header is secret: Hyperping does not return its value, which is null.",
+							Computed:            true,
+						},
 					},
 				},
 			},
@@ -142,6 +157,15 @@ func (d *MonitorDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				MarkdownDescription: "Port number for port protocol monitors.",
 				Computed:            true,
 			},
+			"group_id":         schema.Int64Attribute{Computed: true, MarkdownDescription: "Group ID. Use 0 to detach the monitor."},
+			"sort_order":       schema.Int64Attribute{Computed: true, MarkdownDescription: "Position in the monitor group."},
+			"external_id":      schema.StringAttribute{Computed: true, MarkdownDescription: "Unique identifier within the project. Set an empty string to remove it."},
+			"double_check":     schema.BoolAttribute{Computed: true, Description: "Confirm failures before opening an incident."},
+			"repeat_every":     schema.Int64Attribute{Computed: true, Description: "Minutes between repeated alerts. Zero disables repeats."},
+			"default_severity": schema.StringAttribute{Computed: true, Description: "Severity for new incidents. Use an empty string to inherit the project default."},
+			"verify_ssl":       schema.BoolAttribute{Computed: true, MarkdownDescription: "Verify the TLS certificate when checking the endpoint."},
+			"timeout":          schema.Int64Attribute{Computed: true, MarkdownDescription: "Request timeout in seconds."},
+			"show_url":         schema.BoolAttribute{Computed: true, MarkdownDescription: "Display the URL."},
 			"ip_version": schema.Int64Attribute{
 				Computed:            true,
 				MarkdownDescription: "IP version used to reach the target: `4` or `6` (IPv6 only).",
@@ -211,6 +235,8 @@ func (d *MonitorDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 				Computed:            true,
 				MarkdownDescription: "UUID of the project this monitor belongs to.",
 			},
+			"script":             browserScriptDataSourceAttribute(),
+			"env_variable_names": browserEnvVariableNamesDataSourceAttribute(),
 		},
 	}
 }
@@ -247,13 +273,16 @@ func (d *MonitorDataSource) Read(ctx context.Context, req datasource.ReadRequest
 		return
 	}
 
-	monitor, err := d.client.GetMonitor(ctx, config.ID.ValueString())
+	// The secret flags of the headers are read from the raw response.
+	secretHook := &wireHook{}
+	monitor, err := d.client.GetMonitor(withWireHook(ctx, secretHook), config.ID.ValueString())
 	if err != nil {
 		resp.Diagnostics.Append(NewReadErrorWithContext("Monitor", config.ID.ValueString(), err))
 		return
 	}
 
 	d.mapMonitorToDataSourceModel(monitor, &config, &resp.Diagnostics)
+	config.RequestHeaders = applySecretHeaderFlags(config.RequestHeaders, secretHeadersFromWire(secretHook.lastGET())[monitor.UUID], &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -289,10 +318,21 @@ func (d *MonitorDataSource) mapMonitorToDataSourceModel(monitor *hyperping.Monit
 	model.IsDown = fields.IsDown
 	model.SSLExpiration = fields.SSLExpiration
 	model.SSLAlertDays = fields.SSLAlertDays
+	model.GroupID = fields.GroupID
+	model.SortOrder = fields.SortOrder
+	model.ExternalID = fields.ExternalID
+	model.DoubleCheck = fields.DoubleCheck
+	model.RepeatEvery = fields.RepeatEvery
+	model.DefaultSeverity = fields.DefaultSeverity
+	model.VerifySSL = fields.VerifySSL
+	model.Timeout = fields.Timeout
+	model.ShowURL = fields.ShowURL
 	model.IPVersion = fields.IPVersion
 	model.SSLReminders = fields.SSLReminders
 	model.SSLNotifyOnChange = fields.SSLNotifyOnChange
 	model.DomainAlertDays = fields.DomainAlertDays
 	model.DomainExpiration = fields.DomainExpiration
 	model.ProjectUUID = fields.ProjectUUID
+	model.Script = types.StringPointerValue(monitor.Script)
+	model.EnvVariableNames = browserEnvVariableNames(monitor, diags)
 }

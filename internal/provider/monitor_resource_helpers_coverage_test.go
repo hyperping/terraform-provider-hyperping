@@ -157,8 +157,9 @@ func TestApplySimpleFieldChanges_multipleFieldsChanged(t *testing.T) {
 	if req.Name == nil || *req.Name != "new-name" {
 		t.Errorf("expected Name=%q, got %v", "new-name", req.Name)
 	}
-	if req.URL == nil || *req.URL != "https://new.example.com" {
-		t.Errorf("expected URL=%q, got %v", "https://new.example.com", req.URL)
+	// An icmp monitor targets a host: the hostname is sent (#16).
+	if req.URL == nil || *req.URL != "new.example.com" {
+		t.Errorf("expected URL=%q, got %v", "new.example.com", req.URL)
 	}
 	if req.Protocol == nil || *req.Protocol != "icmp" {
 		t.Errorf("expected Protocol=%q, got %v", "icmp", req.Protocol)
@@ -197,8 +198,9 @@ func buildHeaderList(t *testing.T, headers []hyperping.RequestHeader) types.List
 	values := make([]attr.Value, len(headers))
 	for i, h := range headers {
 		obj, diags := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-			"name":  types.StringValue(h.Name),
-			"value": types.StringValue(h.Value),
+			"secret": types.BoolNull(),
+			"name":   types.StringValue(h.Name),
+			"value":  types.StringValue(h.Value),
 		})
 		if diags.HasError() {
 			t.Fatalf("failed to build header object: %v", diags)

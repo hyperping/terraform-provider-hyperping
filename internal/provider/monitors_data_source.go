@@ -66,12 +66,22 @@ type MonitorDataModel struct {
 	IsDown               types.Bool   `tfsdk:"is_down"`
 	SSLExpiration        types.Int64  `tfsdk:"ssl_expiration"`
 	SSLAlertDays         types.Int64  `tfsdk:"ssl_alert_days"`
+	GroupID              types.Int64  `tfsdk:"group_id"`
+	SortOrder            types.Int64  `tfsdk:"sort_order"`
+	ExternalID           types.String `tfsdk:"external_id"`
+	DoubleCheck          types.Bool   `tfsdk:"double_check"`
+	RepeatEvery          types.Int64  `tfsdk:"repeat_every"`
+	DefaultSeverity      types.String `tfsdk:"default_severity"`
+	VerifySSL            types.Bool   `tfsdk:"verify_ssl"`
+	Timeout              types.Int64  `tfsdk:"timeout"`
+	ShowURL              types.Bool   `tfsdk:"show_url"`
 	IPVersion            types.Int64  `tfsdk:"ip_version"`
 	SSLReminders         types.Bool   `tfsdk:"ssl_reminders"`
 	SSLNotifyOnChange    types.Bool   `tfsdk:"ssl_notify_on_change"`
 	DomainAlertDays      types.Int64  `tfsdk:"domain_alert_days"`
 	DomainExpiration     types.Int64  `tfsdk:"domain_expiration"`
 	ProjectUUID          types.String `tfsdk:"project_uuid"`
+	EnvVariableNames     types.List   `tfsdk:"env_variable_names"`
 }
 
 // Metadata returns the data source type name.
@@ -143,6 +153,10 @@ func (d *MonitorsDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 										Computed:            true,
 										Sensitive:           true,
 									},
+									"secret": schema.BoolAttribute{
+										MarkdownDescription: "Whether the header is secret: Hyperping does not return its value, which is null.",
+										Computed:            true,
+									},
 								},
 							},
 						},
@@ -166,6 +180,15 @@ func (d *MonitorsDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 							MarkdownDescription: "Port number for port protocol monitors.",
 							Computed:            true,
 						},
+						"group_id":         schema.Int64Attribute{Computed: true, MarkdownDescription: "Group ID. Use 0 to detach the monitor."},
+						"sort_order":       schema.Int64Attribute{Computed: true, MarkdownDescription: "Position in the monitor group."},
+						"external_id":      schema.StringAttribute{Computed: true, MarkdownDescription: "Unique identifier within the project. Set an empty string to remove it."},
+						"double_check":     schema.BoolAttribute{Computed: true, Description: "Confirm failures before opening an incident."},
+						"repeat_every":     schema.Int64Attribute{Computed: true, Description: "Minutes between repeated alerts. Zero disables repeats."},
+						"default_severity": schema.StringAttribute{Computed: true, Description: "Severity for new incidents. Use an empty string to inherit the project default."},
+						"verify_ssl":       schema.BoolAttribute{Computed: true, MarkdownDescription: "Verify the TLS certificate when checking the endpoint."},
+						"timeout":          schema.Int64Attribute{Computed: true, MarkdownDescription: "Request timeout in seconds."},
+						"show_url":         schema.BoolAttribute{Computed: true, MarkdownDescription: "Display the URL."},
 						"ip_version": schema.Int64Attribute{
 							Computed:            true,
 							MarkdownDescription: "IP version used to reach the target: `4` or `6` (IPv6 only).",
@@ -235,6 +258,7 @@ func (d *MonitorsDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 							Computed:            true,
 							MarkdownDescription: "UUID of the project this monitor belongs to.",
 						},
+						"env_variable_names": browserEnvVariableNamesDataSourceAttribute(),
 					},
 				},
 			},
@@ -271,7 +295,9 @@ func (d *MonitorsDataSource) Read(ctx context.Context, req datasource.ReadReques
 	}
 
 	// Fetch all monitors from API
-	monitors, err := d.client.ListMonitors(ctx)
+	// The secret flags of the headers are read from the raw response.
+	secretHook := &wireHook{}
+	monitors, err := d.client.ListMonitors(withWireHook(ctx, secretHook))
 	if err != nil {
 		resp.Diagnostics.AddError(
 			"Error reading monitors",
@@ -308,11 +334,13 @@ func (d *MonitorsDataSource) Read(ctx context.Context, req datasource.ReadReques
 	// Map response to model
 	config.Monitors = make([]MonitorDataModel, len(filteredMonitors))
 	monitorIDs := make([]string, len(filteredMonitors))
+	secretByMonitor := secretHeadersFromWire(secretHook.lastGET())
 	for i, monitor := range filteredMonitors {
 		d.mapMonitorToDataModel(&monitor, &config.Monitors[i], &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
 			return
 		}
+		config.Monitors[i].RequestHeaders = applySecretHeaderFlags(config.Monitors[i].RequestHeaders, secretByMonitor[monitor.UUID], &resp.Diagnostics)
 		monitorIDs[i] = monitor.UUID
 	}
 
@@ -356,6 +384,8 @@ func (d *MonitorsDataSource) shouldIncludeMonitor(monitor *hyperping.Monitor, fi
 		func() bool {
 			return MatchesExact(monitor.Status, filter.Status)
 		},
+		func() bool { return MatchesExact(stringPtrToTF(monitor.ExternalID).ValueString(), filter.ExternalID) },
+		func() bool { return MatchesInt64(intPtrToTF(monitor.GroupID).ValueInt64(), filter.GroupID) },
 		// ProjectUUID filter
 		func() bool {
 			return MatchesExact(monitor.ProjectUUID, filter.ProjectUUID)
@@ -386,6 +416,8 @@ func (d *MonitorsDataSource) filterMonitor(monitor *hyperping.Monitor, filter *M
 		func() bool {
 			return MatchesExact(monitor.Status, filter.Status)
 		},
+		func() bool { return MatchesExact(stringPtrToTF(monitor.ExternalID).ValueString(), filter.ExternalID) },
+		func() bool { return MatchesInt64(intPtrToTF(monitor.GroupID).ValueInt64(), filter.GroupID) },
 		// ProjectUUID filter
 		func() bool {
 			return MatchesExact(monitor.ProjectUUID, filter.ProjectUUID)
@@ -421,10 +453,20 @@ func (d *MonitorsDataSource) mapMonitorToDataModel(monitor *hyperping.Monitor, m
 	model.IsDown = fields.IsDown
 	model.SSLExpiration = fields.SSLExpiration
 	model.SSLAlertDays = fields.SSLAlertDays
+	model.GroupID = fields.GroupID
+	model.SortOrder = fields.SortOrder
+	model.ExternalID = fields.ExternalID
+	model.DoubleCheck = fields.DoubleCheck
+	model.RepeatEvery = fields.RepeatEvery
+	model.DefaultSeverity = fields.DefaultSeverity
+	model.VerifySSL = fields.VerifySSL
+	model.Timeout = fields.Timeout
+	model.ShowURL = fields.ShowURL
 	model.IPVersion = fields.IPVersion
 	model.SSLReminders = fields.SSLReminders
 	model.SSLNotifyOnChange = fields.SSLNotifyOnChange
 	model.DomainAlertDays = fields.DomainAlertDays
 	model.DomainExpiration = fields.DomainExpiration
 	model.ProjectUUID = fields.ProjectUUID
+	model.EnvVariableNames = browserEnvVariableNames(monitor, diags)
 }

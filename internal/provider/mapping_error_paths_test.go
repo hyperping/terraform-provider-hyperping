@@ -108,8 +108,9 @@ func buildInvalidValueFieldList() types.List {
 
 func buildValidHeaderList() types.List {
 	h, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("X-Valid"),
-		"value": types.StringValue("valid-value"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("X-Valid"),
+		"value":  types.StringValue("valid-value"),
 	})
 	l, _ := types.ListValue(types.ObjectType{AttrTypes: RequestHeaderAttrTypes()}, []attr.Value{h})
 	return l
@@ -117,12 +118,14 @@ func buildValidHeaderList() types.List {
 
 func buildNullAndValidHeaderList() types.List {
 	nullHeader, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringNull(),
-		"value": types.StringNull(),
+		"secret": types.BoolNull(),
+		"name":   types.StringNull(),
+		"value":  types.StringNull(),
 	})
 	validHeader, _ := types.ObjectValue(RequestHeaderAttrTypes(), map[string]attr.Value{
-		"name":  types.StringValue("X-Valid"),
-		"value": types.StringValue("valid"),
+		"secret": types.BoolNull(),
+		"name":   types.StringValue("X-Valid"),
+		"value":  types.StringValue("valid"),
 	})
 	l, _ := types.ListValue(
 		types.ObjectType{AttrTypes: RequestHeaderAttrTypes()},
