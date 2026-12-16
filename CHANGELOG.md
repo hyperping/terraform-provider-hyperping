@@ -36,6 +36,10 @@ Published releases start from v1.0.3.
 - `hyperping_monitor.url` is no longer marked Required in the schema (browser checks may leave it out); it is still required, at plan time, for every other protocol. Existing configurations and states are unchanged.
 - Client `github.com/hyperping/hyperping-go` v0.11.0 (browser checks, escalation policies, schedules, team members, integrations, project settings).
 
+### Security
+
+- Build release binaries with Go 1.26.12 and `golang.org/x/net` v0.64.0.
+
 ### Fixed
 
 - A page rename preserves service visibility. A maintenance edit preserves other messages and equivalent timestamps.
